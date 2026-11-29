@@ -6,9 +6,10 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
 
 ## Features
 
-1. **Native 60 FPS Fast-Forward (2.0× Speed, 1× BGM, Exact Play-Time Clock)**
-   - **Hold `R` in Battle** to double combat speed cleanly at native 60 FPS.
-   - **Hold `B` on the Field** to run and explore at native 60 FPS (replaces the vanilla Field `B`-button slow-walk while keeping `B` = Cancel intact in menus, shops, battle, and dialogue).
+1. **Native 60 FPS Battle & Transitions + Synced 30 FPS Field Fast-Walk**
+   - **Hold `R` in Battle** to double combat speed cleanly at native 60 FPS (2.0× speed, 1× BGM, exact play-time clock).
+   - **Hold `B` on the Field** for **synced Player + Enemy movement boost at rock-solid 30 FPS** (configurable `+1%` to `+200%`, default **`+30%`** / `1.297×`; replaces vanilla `B` slow-walk while keeping `B` = Cancel intact in menus, shops, battle, and dialogue).
+     - Scales both Player (`OV9_4 @ 0x021601EC`) and Field Enemy Symbols (`OV9_4 @ 0x02160478, 0x02161388`) identically so monster dodging remains 100% fair, enables the engine's built-in `0x2800` collision sub-stepper (`OV9_4 @ 0x02161422`) to prevent wall clipping, and stays strictly gated on active free-roam (`state == 0x00124F86`, no active event/cutscene).
    - **Automatic 60 FPS during Loading & Scene Transitions** — runs strictly during overlay/scene swaps and `Field ↔ Camp` init/fade/exit states, returning immediately to 30 FPS in active gameplay and menus.
    - Hardware-safe: guards Soft-Reset (`L + R + START + SELECT`) and DS Wireless (`IsWirelessActive`), never distorts BGM pitch, and preserves exact play-time clock counting.
 
@@ -18,8 +19,8 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
    - **1-frame Camp & Shop transitions** (`CSceneCamp` fade-in/fade-out/submenu fades and `CSceneShop` fades reduced from 5 frames to 1 frame).
    - **64× higher async file loading budget** (10 KB/tick → 640 KB/tick) and **64× larger split-file chunks** (5 KB/tick → 320 KB/tick) for drastically shorter map & menu loading screens.
 
-3. **2× Field Enemy Symbol Draw Distance (100% Vanilla Respawn & Aggro)**
-   - Doubles the visible draw distance of live field enemy symbols (`400 → 800` units, and `2×` any map/script-configured distance, clamped safely to `0x7FFF`, preserving `-1` infinite draw distance).
+3. **Configurable Field Enemy Symbol Draw Distance (`1.0×..8.0×`, Default `2.0×`, 100% Vanilla Respawn & Aggro)**
+   - Scales the visible draw distance of live field enemy symbols at read time (`400 → 800` units at `2.0×`, and `mult×` any map/script-configured distance, clamped safely to `0x7FFF`, preserving `-1` infinite draw distance).
    - Decoupled at read time so **defeated enemies (`state == 8`) keep their exact unmodified vanilla distance** — respawn rules, enemy aggro, and save files remain 100% vanilla.
 
 ## Quick Start (Applying the `.xdelta` Patch)
@@ -34,24 +35,37 @@ xdelta3 -d -s "SaGa 3 (EN v2.0.830 Beta).nds" \
   "SaGa 3 (EN v2.0.830 + QoL 60fps).nds"
 ```
 
-## Building from Source
+## Building from Source (Configurable via `patch_config.json`)
 
 Requires Python 3.10+ (stdlib only; `capstone` is optional for disassembly verification and `xdelta3` is optional for generating `.xdelta` patches).
 
+Every feature can be toggled or tuned in [`patch_config.json`](patch_config.json):
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `battle_r_60fps` | `true` | Hold `R` in Battle for native 60 FPS (2.0× speed) |
+| `field_b_speed` | `true` | Hold `B` on Field for synced Player + Enemy speed boost at 30 FPS |
+| `field_b_speed_percent` | `30` | Hold-`B` speed boost percentage (`1..200`; `30` = `+30%` / `1.297×`, `100` = exact `2.0×`) |
+| `fast_loading_60fps` | `true` | 640 KB/tick async loading, 320 KB/tick split files & auto-60 FPS transitions |
+| `fast_menus_and_fades` | `true` | 4× faster screen/blend fades, 1-frame sliding windows & 1-frame Camp/Shop fades |
+| `enemy_draw_distance_multiplier` | `2.0` | Live enemy draw distance multiplier (`1.0..8.0`; `1.0` = vanilla/off; defeated respawn stays vanilla) |
+
+On Windows, simply edit `patch_config.json` and run [`build.bat`](build.bat) (builds the ROM, emits `.xdelta`, and verifies everything; forwards `--config`/`-c` and `--no-xdelta` to `verify_rom.py`):
+
+```bat
+build.bat
+```
+
+Or invoke the Python CLI directly on any OS:
+
 ```bash
-python -m patcher.build \
-  --input-rom "/path/to/SaGa 3 (EN v2.0.830 Beta).nds" \
-  --output-rom "/path/to/SaGa 3 (EN v2.0.830 + QoL 60fps).nds" \
-  --xdelta-out patches/SaGa3_EN_v2.0.830_QoL_60fps.xdelta
+python -m patcher.build --config patch_config.json
 ```
 
 Verify every binary invariant, hook, patch, and `.xdelta` round-trip SHA-256:
 
 ```bash
-python scripts/verify_rom.py \
-  --clean-rom "/path/to/SaGa 3 (EN v2.0.830 Beta).nds" \
-  --patched-rom "/path/to/SaGa 3 (EN v2.0.830 + QoL 60fps).nds" \
-  --xdelta patches/SaGa3_EN_v2.0.830_QoL_60fps.xdelta
+python scripts/verify_rom.py --config patch_config.json
 ```
 
 ## Documentation

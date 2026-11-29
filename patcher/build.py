@@ -1,4 +1,10 @@
-"""Build a patched SaGa 3 (NDS, EN v2.0.830 Beta) ROM with Native 60 FPS & QoL patches."""
+"""Build a patched SaGa 3 (NDS, EN v2.0.830 Beta) ROM with configurable QoL & Native 60 FPS patches.
+
+Usage:
+    python -m patcher.build                                  # uses patch_config.json
+    python -m patcher.build --config my_config.json          # custom JSON config
+    python -m patcher.build --input-rom <in.nds> --output-rom <out.nds> [--xdelta-out <patch.xdelta>] [--disasm]
+"""
 
 from __future__ import annotations
 
@@ -7,32 +13,71 @@ import hashlib
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
+from .config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
 from .nitrofs import crc16_nds, parse_overlay_table
 from .qol_asm import (
     ARM9_FOOTER_SIZE,
     ARM9_MODULE_PARAMS_VA,
     ARM9_ORIG_SIZE,
     ARM9_RAM_BASE,
-    FAST_MENU_PATCHES,
-    HOOK_SITES,
     ITCM_PATCH_BASE,
     ITCM_PATCH_BSS_SIZE,
     ITCM_PATCH_SIZE,
-    OV9_HOOK_SITES,
-    OVERLAY_PATCHES,
     assemble_itcm_payload,
+    draw_distance_fixed_point,
     encode_thumb_bl,
+    field_b_speed_fixed_point,
+    format_disassembly,
+    select_arm9_hooks,
+    select_arm9_patches,
+    select_ov9_hooks,
+    select_ov9_patches,
 )
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _align(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
-def _patch_arm9(rom: bytearray) -> tuple[bytes, dict[str, int]]:
-    """Patch ARM9 in-place, append ITCM Entry 2, relocate OVT9, and update header."""
+def _format_options_summary(options: PatchOptions) -> str:
+    mul, shift = field_b_speed_fixed_point(options.field_b_speed_percent)
+    ratio = 2.0 if shift == 0 else mul / (1 << shift)
+    if options.enemy_draw_distance_enabled:
+        dd_mul, dd_sh = draw_distance_fixed_point(options.enemy_draw_distance_multiplier)
+        dd_line = (
+            f'  enemy_draw_distance    : ON ({options.enemy_draw_distance_multiplier:g}x -> '
+            f'{dd_mul / (1 << dd_sh):.3f}x, vanilla respawn)'
+        )
+    else:
+        dd_line = '  enemy_draw_distance    : OFF (1.0x vanilla)'
+
+    lines = [
+        f'  battle_r_60fps         : {"ON" if options.battle_r_60fps else "OFF"}',
+        (
+            f'  field_b_speed          : ON (+{options.field_b_speed_percent}% -> {ratio:.3f}x)'
+            if options.field_b_speed
+            else '  field_b_speed          : OFF'
+        ),
+        f'  fast_loading_60fps     : {"ON" if options.fast_loading_60fps else "OFF"}',
+        f'  fast_menus_and_fades   : {"ON" if options.fast_menus_and_fades else "OFF"}',
+        dd_line,
+    ]
+    return '\n'.join(lines)
+
+
+def _patch_arm9(
+    rom: bytearray,
+    options: PatchOptions,
+    *,
+    show_disasm: bool = False,
+    verbose: bool = True,
+) -> tuple[bytes | None, dict[str, int]]:
+    """Patch ARM9 in-place, optionally append ITCM Entry 2 & relocate OVT9, and update header."""
     arm9_off, _arm9_entry, arm9_ram, arm9_sz = struct.unpack_from('<4I', rom, 0x20)
     arm7_off = struct.unpack_from('<I', rom, 0x30)[0]
     ovt9_off, ovt9_sz = struct.unpack_from('<2I', rom, 0x50)
@@ -61,7 +106,7 @@ def _patch_arm9(rom: bytearray) -> tuple[bytes, dict[str, int]]:
 
     # Validate NitroSDK moduleParams (uncompressed, 2 autoload entries)
     mp_off = ARM9_MODULE_PARAMS_VA - ARM9_RAM_BASE
-    al_list_start, al_list_end, al_data_start, _bss_s, _bss_e, comp_end = struct.unpack_from(
+    al_list_start, al_list_end, _al_data_start, _bss_s, _bss_e, comp_end = struct.unpack_from(
         '<6I', arm9, mp_off
     )
     if comp_end != 0:
@@ -73,11 +118,18 @@ def _patch_arm9(rom: bytearray) -> tuple[bytes, dict[str, int]]:
             f'Autoload list end {al_list_end:#x} != ARM9 end {ARM9_RAM_BASE + arm9_sz:#x}'
         )
 
-    # Assemble ITCM Entry 2 payload
-    itcm_payload, labels = assemble_itcm_payload(ITCM_PATCH_BASE)
+    # Assemble ITCM Entry 2 payload only when at least one hook feature is enabled
+    itcm_payload: bytes | None = None
+    labels: dict[str, int] = {}
+    if options.needs_itcm:
+        itcm_payload, labels = assemble_itcm_payload(ITCM_PATCH_BASE, options=options)
+        if show_disasm and verbose:
+            print('\n--- Disassembly of assembled ITCM payload ---')
+            print(format_disassembly(itcm_payload, labels, ITCM_PATCH_BASE))
+            print()
 
-    # 1. Apply surgical ARM9 patches
-    for name, (va, expected, replacement) in FAST_MENU_PATCHES.items():
+    # 1. Apply enabled surgical ARM9 patches
+    for name, (va, expected, replacement) in select_arm9_patches(options).items():
         off = va - ARM9_RAM_BASE
         actual = bytes(arm9[off : off + len(expected)])
         if actual != expected:
@@ -86,16 +138,21 @@ def _patch_arm9(rom: bytearray) -> tuple[bytes, dict[str, int]]:
             )
         arm9[off : off + len(replacement)] = replacement
 
-    # 2. Apply ARM9 BL hook sites
-    for name, (va, expected, target_label) in HOOK_SITES.items():
+    # 2. Apply enabled ARM9 BL hook sites
+    for name, (va, expected, target_label) in select_arm9_hooks(options).items():
         off = va - ARM9_RAM_BASE
         actual = bytes(arm9[off : off + len(expected)])
         if actual != expected:
             raise ValueError(
                 f'ARM9 hook {name} mismatch @ {va:#x}: got {actual.hex()}, expected {expected.hex()}'
             )
-        bl_bytes = encode_thumb_bl(va, labels[target_label])
-        arm9[off : off + 4] = bl_bytes
+        arm9[off : off + 4] = encode_thumb_bl(va, labels[target_label])
+
+    if not options.needs_itcm:
+        rom[arm9_off : arm9_off + arm9_sz] = arm9
+        return None, {}
+
+    assert itcm_payload is not None
 
     # 3. Rebuild ARM9 tail: [code + existing al_data] + [ITCM Entry 2] + [3-entry al_list]
     al_list_off = al_list_start - ARM9_RAM_BASE
@@ -142,12 +199,17 @@ def _patch_arm9(rom: bytearray) -> tuple[bytes, dict[str, int]]:
     return itcm_payload, labels
 
 
-def _patch_overlays(rom: bytearray, labels: dict[str, int]) -> None:
-    """Apply in-place surgical patches and BL hooks to uncompressed ARM9 overlays."""
+def _patch_overlays(rom: bytearray, labels: dict[str, int], options: PatchOptions) -> None:
+    """Apply enabled in-place surgical patches and BL hooks to uncompressed ARM9 overlays."""
+    ov_patches = select_ov9_patches(options)
+    ov_hooks = select_ov9_hooks(options)
+    if not ov_patches and not ov_hooks:
+        return
+
     ov_by_id = {ov['ov_id']: ov for ov in parse_overlay_table(rom)}
 
     # 1. Surgical overlay patches
-    for name, (ov_id, va, expected, replacement) in OVERLAY_PATCHES.items():
+    for name, (ov_id, va, expected, replacement) in ov_patches.items():
         ov = ov_by_id[ov_id]
         if ov['flags'] != 0:
             raise ValueError(f'OV9_{ov_id} is compressed (flags={ov["flags"]:#x}); cannot patch in-place')
@@ -161,7 +223,7 @@ def _patch_overlays(rom: bytearray, labels: dict[str, int]) -> None:
         rom[rom_pos : rom_pos + len(replacement)] = replacement
 
     # 2. Overlay BL hook sites into ITCM Entry 2
-    for name, (ov_id, va, expected, target_label) in OV9_HOOK_SITES.items():
+    for name, (ov_id, va, expected, target_label) in ov_hooks.items():
         ov = ov_by_id[ov_id]
         if ov['flags'] != 0:
             raise ValueError(f'OV9_{ov_id} is compressed (flags={ov["flags"]:#x}); cannot hook in-place')
@@ -172,34 +234,75 @@ def _patch_overlays(rom: bytearray, labels: dict[str, int]) -> None:
                 f'OV9_{ov_id} hook {name} mismatch @ {va:#x}: '
                 f'got {actual.hex()}, expected {expected.hex()}'
             )
-        bl_bytes = encode_thumb_bl(va, labels[target_label])
-        rom[rom_pos : rom_pos + 4] = bl_bytes
+        rom[rom_pos : rom_pos + 4] = encode_thumb_bl(va, labels[target_label])
 
 
-def build_rom(input_rom: Path, output_rom: Path, xdelta_out: Path | None = None) -> None:
-    """Build the patched SaGa 3 ROM and optionally generate an xdelta3 patch."""
-    rom = bytearray(input_rom.read_bytes())
+def patch_rom_bytes(
+    src_rom: bytes,
+    *,
+    options: PatchOptions | None = None,
+    show_disasm: bool = False,
+    verbose: bool = True,
+) -> tuple[bytes, bytes | None, dict[str, int]]:
+    """Apply all enabled patch options to clean SaGa 3 EN v2.0.830 Beta ROM bytes."""
+    if options is None:
+        options = PatchOptions()
+
+    rom = bytearray(src_rom)
     if rom[0x0C:0x10] != b'BZ3J':
         raise ValueError(f'Unexpected Game ID {rom[0x0C:0x10]!r} (expected b"BZ3J")')
 
-    itcm_payload, labels = _patch_arm9(rom)
-    _patch_overlays(rom, labels)
+    itcm_payload, labels = _patch_arm9(rom, options, show_disasm=show_disasm, verbose=verbose)
+    _patch_overlays(rom, labels, options)
 
     # Recalculate NDS header CRC-16 (bytes 0x000..0x15D stored at 0x15E)
     new_crc = crc16_nds(bytes(rom[:0x15E]))
     struct.pack_into('<H', rom, 0x15E, new_crc)
+    return bytes(rom), itcm_payload, labels
+
+
+def build_rom(
+    input_rom: Path,
+    output_rom: Path,
+    xdelta_out: Path | None = None,
+    *,
+    options: PatchOptions | None = None,
+    show_disasm: bool = False,
+    verbose: bool = True,
+) -> None:
+    """Build the patched SaGa 3 ROM and optionally generate an xdelta3 patch."""
+    if options is None:
+        options = PatchOptions()
+
+    if verbose:
+        print(f'Reading source ROM: {input_rom}')
+        print('Active patch options:')
+        print(_format_options_summary(options))
+        print()
+
+    patched, itcm_payload, labels = patch_rom_bytes(
+        input_rom.read_bytes(),
+        options=options,
+        show_disasm=show_disasm,
+        verbose=verbose,
+    )
 
     output_rom.parent.mkdir(parents=True, exist_ok=True)
-    output_rom.write_bytes(rom)
+    output_rom.write_bytes(patched)
 
-    sha = hashlib.sha256(rom).hexdigest()
-    used_bytes = len(itcm_payload.rstrip(b'\x00'))
-    print(f'Built patched ROM: {output_rom}')
-    print(f'  Size:         {len(rom):,} bytes ({len(rom):#x})')
-    print(f'  Header CRC16: {new_crc:#06x}')
-    print(f'  ITCM Entry 2: {ITCM_PATCH_BASE:#010x} ({used_bytes}/{ITCM_PATCH_SIZE} bytes used)')
-    print(f'  Hooks:        { {k: hex(v) for k, v in labels.items() if not k.startswith("sym_r")} }')
-    print(f'  SHA-256:      {sha}')
+    if verbose:
+        new_crc = struct.unpack_from('<H', patched, 0x15E)[0]
+        sha = hashlib.sha256(patched).hexdigest()
+        print(f'Built patched ROM: {output_rom}')
+        print(f'  Size:         {len(patched):,} bytes ({len(patched):#x})')
+        print(f'  Header CRC16: {new_crc:#06x}')
+        if itcm_payload is not None:
+            used_bytes = len(itcm_payload.rstrip(b'\x00'))
+            print(f'  ITCM Entry 2: {ITCM_PATCH_BASE:#010x} ({used_bytes}/{ITCM_PATCH_SIZE} bytes used)')
+            print(f'  Hooks:        { {k: hex(v) for k, v in labels.items() if k in ("fast_60fps_hook", "sym_dist_spawn", "sym_dist_cull", "scale_field_speed", "field_sym_spd_a", "field_sym_spd_c")} }')
+        else:
+            print('  ITCM Entry 2: disabled (no ASM hook features enabled)')
+        print(f'  SHA-256:      {sha}')
 
     if xdelta_out is not None:
         xdelta_exe = shutil.which('xdelta3')
@@ -210,19 +313,80 @@ def build_rom(input_rom: Path, output_rom: Path, xdelta_out: Path | None = None)
             [xdelta_exe, '-e', '-f', '-s', str(input_rom), str(output_rom), str(xdelta_out)],
             check=True,
         )
-        print(f'Generated xdelta3 patch: {xdelta_out} ({xdelta_out.stat().st_size:,} bytes)')
+        if verbose:
+            print(f'Generated xdelta3 patch: {xdelta_out} ({xdelta_out.stat().st_size:,} bytes)')
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(
-        description='Build SaGa 3 (NDS, EN v2.0.830 Beta) QoL + Native 60 FPS ROM.'
+        description='Build SaGa 3 (NDS, EN v2.0.830 Beta) configurable QoL + Native 60 FPS ROM.'
     )
-    parser.add_argument('--input-rom', required=True, type=Path, help='Path to clean SaGa 3 EN v2.0.830 Beta ROM')
-    parser.add_argument('--output-rom', required=True, type=Path, help='Path to write the patched ROM')
-    parser.add_argument('--xdelta-out', type=Path, default=None, help='Optional path to write an xdelta3 patch')
+    parser.add_argument(
+        '--config',
+        '-c',
+        type=Path,
+        default=None,
+        help=f'Path to JSON config file (default: {DEFAULT_CONFIG_FILENAME} in repo root if present)',
+    )
+    parser.add_argument(
+        '--input-rom',
+        type=Path,
+        default=None,
+        help='Path to clean SaGa 3 EN v2.0.830 Beta ROM (overrides paths.input_rom in config)',
+    )
+    parser.add_argument(
+        '--output-rom',
+        '-o',
+        type=Path,
+        default=None,
+        help='Path to write the patched ROM (overrides paths.output_rom in config)',
+    )
+    parser.add_argument(
+        '--xdelta-out',
+        '--xdelta',
+        type=Path,
+        default=None,
+        help='Optional path to write an xdelta3 patch (overrides paths.xdelta in config)',
+    )
+    parser.add_argument(
+        '--no-xdelta',
+        action='store_true',
+        help='Skip generating an .xdelta file even if paths.xdelta is set in config',
+    )
+    parser.add_argument('--disasm', action='store_true', help='Print Capstone disassembly of ITCM payload')
     args = parser.parse_args()
-    build_rom(args.input_rom, args.output_rom, args.xdelta_out)
+
+    cfg_path = args.config
+    if cfg_path is None:
+        default_cfg = REPO_ROOT / DEFAULT_CONFIG_FILENAME
+        if default_cfg.is_file():
+            cfg_path = default_cfg
+
+    if cfg_path is not None:
+        cfg = load_config(cfg_path)
+        print(f'Loaded config: {cfg.source_path}')
+    else:
+        cfg = PatchConfig()
+
+    input_rom = args.input_rom or cfg.paths.input_rom
+    output_rom = args.output_rom or cfg.paths.output_rom
+    xdelta_out = None if args.no_xdelta else (args.xdelta_out or cfg.paths.xdelta)
+
+    if input_rom is None:
+        parser.error('No input ROM provided. Pass --input-rom or set paths.input_rom in patch_config.json.')
+    if output_rom is None:
+        parser.error('No output ROM provided. Pass --output-rom or set paths.output_rom in patch_config.json.')
+
+    build_rom(
+        input_rom,
+        output_rom,
+        xdelta_out,
+        options=cfg.options,
+        show_disasm=args.disasm,
+        verbose=True,
+    )
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

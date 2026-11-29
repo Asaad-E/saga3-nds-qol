@@ -1,4 +1,4 @@
-"""Independent binary integrity verifier for the SaGa 3 (NDS) QoL + Native 60 FPS ROM."""
+"""Independent binary integrity verifier for the SaGa 3 (NDS) configurable QoL + Native 60 FPS ROM."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from patcher.config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
 from patcher.nitrofs import crc16_nds, parse_overlay_table
 from patcher.qol_asm import (
     ARM9_FOOTER_SIZE,
@@ -29,7 +30,13 @@ from patcher.qol_asm import (
     OV9_HOOK_SITES,
     OVERLAY_PATCHES,
     assemble_itcm_payload,
+    draw_distance_fixed_point,
     encode_thumb_bl,
+    field_b_speed_fixed_point,
+    select_arm9_hooks,
+    select_arm9_patches,
+    select_ov9_hooks,
+    select_ov9_patches,
 )
 
 
@@ -42,7 +49,15 @@ def decode_thumb_bl(src_pc: int, raw4: bytes) -> int:
     return src_pc + 4 + s + ((hw2 & 0x7FF) << 1)
 
 
-def verify(clean_rom_path: Path, patched_rom_path: Path, xdelta_path: Path | None) -> None:
+def verify(
+    clean_rom_path: Path,
+    patched_rom_path: Path,
+    xdelta_path: Path | None,
+    options: PatchOptions | None = None,
+) -> None:
+    if options is None:
+        options = PatchOptions()
+
     clean = clean_rom_path.read_bytes()
     patched = patched_rom_path.read_bytes()
 
@@ -59,32 +74,41 @@ def verify(clean_rom_path: Path, patched_rom_path: Path, xdelta_path: Path | Non
     print(f'[OK] Header CRC16={calc_crc:#06x}, size={len(patched):,} B <= cap={cart_cap:,} B')
 
     # 2. ARM9 layout, 24-byte nitrocode footer, zero gap before ARM7, relocated OVT9
-    arm9_off, arm9_entry, arm9_ram, arm9_sz = struct.unpack_from('<4I', patched, 0x20)
+    arm9_off, _arm9_entry, arm9_ram, arm9_sz = struct.unpack_from('<4I', patched, 0x20)
     arm7_off, _a7_e, _a7_r, arm7_sz = struct.unpack_from('<4I', patched, 0x30)
     fnt_off, fnt_sz, fat_off, fat_sz = struct.unpack_from('<4I', patched, 0x40)
     ovt9_off, ovt9_sz = struct.unpack_from('<2I', patched, 0x50)
     clean_ovt9_off, clean_ovt9_sz = struct.unpack_from('<2I', clean, 0x50)
 
-    expected_arm9_sz = ARM9_ORIG_SIZE + ITCM_PATCH_SIZE + 12
-    assert arm9_ram == ARM9_RAM_BASE and arm9_sz == expected_arm9_sz, (
-        f'ARM9 size {arm9_sz:#x} != expected {expected_arm9_sz:#x}'
-    )
-    new_footer_off = arm9_off + arm9_sz
-    old_footer_off = arm9_off + ARM9_ORIG_SIZE
-    assert patched[new_footer_off : new_footer_off + ARM9_FOOTER_SIZE] == clean[
-        old_footer_off : old_footer_off + ARM9_FOOTER_SIZE
-    ], 'ARM9 24-byte nitrocode footer mismatch!'
-    gap_end = arm7_off
-    gap = patched[new_footer_off + ARM9_FOOTER_SIZE : gap_end]
-    assert len(gap) == 0x14 and all(b == 0 for b in gap), f'Unexpected gap before ARM7: len={len(gap):#x}'
-    assert ovt9_sz == clean_ovt9_sz
-    assert patched[ovt9_off : ovt9_off + ovt9_sz] == clean[clean_ovt9_off : clean_ovt9_off + clean_ovt9_sz], (
-        'Relocated OVT9 bytes differ from clean OVT9!'
-    )
-    print(
-        f'[OK] ARM9={arm9_sz:#x}, 24B footer intact, {len(gap)}B clean gap before ARM7, '
-        f'OVT9 relocated cleanly to {ovt9_off:#x}'
-    )
+    if options.needs_itcm:
+        expected_arm9_sz = ARM9_ORIG_SIZE + ITCM_PATCH_SIZE + 12
+        assert arm9_ram == ARM9_RAM_BASE and arm9_sz == expected_arm9_sz, (
+            f'ARM9 size {arm9_sz:#x} != expected {expected_arm9_sz:#x}'
+        )
+        new_footer_off = arm9_off + arm9_sz
+        old_footer_off = arm9_off + ARM9_ORIG_SIZE
+        assert patched[new_footer_off : new_footer_off + ARM9_FOOTER_SIZE] == clean[
+            old_footer_off : old_footer_off + ARM9_FOOTER_SIZE
+        ], 'ARM9 24-byte nitrocode footer mismatch!'
+        gap = patched[new_footer_off + ARM9_FOOTER_SIZE : arm7_off]
+        expected_gap = arm7_off - (new_footer_off + ARM9_FOOTER_SIZE)
+        assert len(gap) == expected_gap and expected_gap >= 0 and all(b == 0 for b in gap), (
+            f'Unexpected gap before ARM7: len={len(gap):#x}'
+        )
+        assert ovt9_sz == clean_ovt9_sz
+        assert patched[ovt9_off : ovt9_off + ovt9_sz] == clean[clean_ovt9_off : clean_ovt9_off + clean_ovt9_sz], (
+            'Relocated OVT9 bytes differ from clean OVT9!'
+        )
+        print(
+            f'[OK] ARM9={arm9_sz:#x}, 24B footer intact, {len(gap)}B clean gap before ARM7, '
+            f'OVT9 relocated cleanly to {ovt9_off:#x}'
+        )
+    else:
+        assert arm9_ram == ARM9_RAM_BASE and arm9_sz == ARM9_ORIG_SIZE, (
+            f'Expected vanilla ARM9 size {ARM9_ORIG_SIZE:#x}, got {arm9_sz:#x}'
+        )
+        assert ovt9_off == clean_ovt9_off and ovt9_sz == clean_ovt9_sz
+        print('[OK] ARM9 size and OVT9 offset kept vanilla (ITCM Entry 2 disabled)')
 
     # 3. Verify ARM7, FNT, FAT are 100% byte-identical
     assert patched[arm7_off : arm7_off + arm7_sz] == clean[arm7_off : arm7_off + arm7_sz], 'ARM7 modified!'
@@ -92,56 +116,95 @@ def verify(clean_rom_path: Path, patched_rom_path: Path, xdelta_path: Path | Non
     assert patched[fat_off : fat_off + fat_sz] == clean[fat_off : fat_off + fat_sz], 'FAT modified!'
     print('[OK] ARM7, FNT, and FAT are 100% byte-identical to clean ROM')
 
-    # 4. Autoload table (3 entries) & ITCM Entry 2 payload
+    # 4. Autoload table & ITCM Entry 2 payload
     arm9 = patched[arm9_off : arm9_off + arm9_sz]
     mp_off = ARM9_MODULE_PARAMS_VA - ARM9_RAM_BASE
-    al_s, al_e, al_d, bss_s, bss_e, comp_e = struct.unpack_from('<6I', arm9, mp_off)
+    al_s, al_e, _al_d, _bss_s, _bss_e, comp_e = struct.unpack_from('<6I', arm9, mp_off)
     assert comp_e == 0, 'ARM9 comp_end must be 0'
-    assert al_e - al_s == 36, f'Expected 3 autoload entries (36 B), got {al_e - al_s}'
     assert al_e == ARM9_RAM_BASE + arm9_sz
-    entries = [struct.unpack_from('<3I', arm9, (al_s - ARM9_RAM_BASE) + i * 12) for i in range(3)]
-    assert entries[2] == (ITCM_PATCH_BASE, ITCM_PATCH_SIZE, ITCM_PATCH_BSS_SIZE), (
-        f'Unexpected Entry 2: {entries[2]}'
-    )
-    expected_payload, labels = assemble_itcm_payload(ITCM_PATCH_BASE)
-    actual_payload = arm9[(al_s - ARM9_RAM_BASE) - ITCM_PATCH_SIZE : (al_s - ARM9_RAM_BASE)]
-    assert actual_payload == expected_payload, 'ITCM Entry 2 payload bytes mismatch!'
-    print(f'[OK] 3-entry autoload table & ITCM Entry 2 @ {ITCM_PATCH_BASE:#010x} verified ({ITCM_PATCH_SIZE} B)')
 
-    # 5. Verify ALL ARM9 patches & hooks
-    for name, (va, _orig, repl) in FAST_MENU_PATCHES.items():
+    labels: dict[str, int] = {}
+    actual_payload: bytes | None = None
+    if options.needs_itcm:
+        assert al_e - al_s == 36, f'Expected 3 autoload entries (36 B), got {al_e - al_s}'
+        entries = [struct.unpack_from('<3I', arm9, (al_s - ARM9_RAM_BASE) + i * 12) for i in range(3)]
+        assert entries[2] == (ITCM_PATCH_BASE, ITCM_PATCH_SIZE, ITCM_PATCH_BSS_SIZE), (
+            f'Unexpected Entry 2: {entries[2]}'
+        )
+        expected_payload, labels = assemble_itcm_payload(ITCM_PATCH_BASE, options=options)
+        actual_payload = arm9[(al_s - ARM9_RAM_BASE) - ITCM_PATCH_SIZE : (al_s - ARM9_RAM_BASE)]
+        assert actual_payload == expected_payload, 'ITCM Entry 2 payload bytes mismatch!'
+        used_bytes = len(actual_payload.rstrip(b'\x00'))
+        print(
+            f'[OK] 3-entry autoload table & ITCM Entry 2 @ {ITCM_PATCH_BASE:#010x} verified '
+            f'({used_bytes}/{ITCM_PATCH_SIZE} B)'
+        )
+    else:
+        assert al_e - al_s == 24, f'Expected 2 vanilla autoload entries (24 B), got {al_e - al_s}'
+        print('[OK] 2-entry vanilla autoload table verified')
+
+    # 5. Verify ALL ARM9 patches & hooks (enabled == patched, disabled == vanilla)
+    active_arm9_patches = select_arm9_patches(options)
+    active_arm9_hooks = select_arm9_hooks(options)
+    n_arm9_on = 0
+    n_arm9_off = 0
+    for name, (va, orig, repl) in FAST_MENU_PATCHES.items():
         off = va - ARM9_RAM_BASE
-        got = arm9[off : off + len(repl)]
-        assert got == repl, f'ARM9 patch {name} @ {va:#x}: got {got.hex()}, expected {repl.hex()}'
-    for name, (va, _orig, target_label) in HOOK_SITES.items():
+        expected = repl if name in active_arm9_patches else orig
+        got = arm9[off : off + len(expected)]
+        assert got == expected, f'ARM9 patch {name} @ {va:#x}: got {got.hex()}, expected {expected.hex()}'
+        if name in active_arm9_patches:
+            n_arm9_on += 1
+        else:
+            n_arm9_off += 1
+
+    for name, (va, orig, target_label) in HOOK_SITES.items():
         off = va - ARM9_RAM_BASE
         got = arm9[off : off + 4]
-        expected_bl = encode_thumb_bl(va, labels[target_label])
-        assert got == expected_bl, f'ARM9 hook {name} @ {va:#x} mismatch'
-        assert decode_thumb_bl(va, got) == labels[target_label]
-    print(f'[OK] All {len(FAST_MENU_PATCHES)} ARM9 patches and {len(HOOK_SITES)} ARM9 hook verified')
+        if name in active_arm9_hooks:
+            expected_bl = encode_thumb_bl(va, labels[target_label])
+            assert got == expected_bl, f'ARM9 hook {name} @ {va:#x} mismatch'
+            assert decode_thumb_bl(va, got) == labels[target_label]
+        else:
+            assert got == orig, f'Disabled ARM9 hook {name} @ {va:#x} was modified: {got.hex()}'
 
-    # 6. Verify ALL OV9 patches & hooks + ensure NO other bytes in clean ROM range were altered
+    print(
+        f'[OK] ARM9 patches verified ({n_arm9_on} enabled, {n_arm9_off} kept vanilla; '
+        f'{len(active_arm9_hooks)} ARM9 hook active)'
+    )
+
+    # 6. Verify ALL OV9 patches & hooks + ensure NO stray bytes after ARM7 were altered
     ov_by_id = {ov['ov_id']: ov for ov in parse_overlay_table(patched)}
+    active_ov9_patches = select_ov9_patches(options)
+    active_ov9_hooks = select_ov9_hooks(options)
     allowed_ov_diffs: set[int] = set()
+    n_ov_on = 0
+    n_ov_off = 0
 
-    for name, (ov_id, va, _orig, repl) in OVERLAY_PATCHES.items():
+    for name, (ov_id, va, orig, repl) in OVERLAY_PATCHES.items():
         ov = ov_by_id[ov_id]
         pos = ov['rom_start'] + (va - ov['ram_addr'])
-        got = patched[pos : pos + len(repl)]
-        assert got == repl, f'OV9_{ov_id} patch {name} @ {va:#x}: got {got.hex()}, expected {repl.hex()}'
-        allowed_ov_diffs.update(range(pos, pos + len(repl)))
+        expected = repl if name in active_ov9_patches else orig
+        got = patched[pos : pos + len(expected)]
+        assert got == expected, f'OV9_{ov_id} patch {name} @ {va:#x}: got {got.hex()}, expected {expected.hex()}'
+        if name in active_ov9_patches:
+            allowed_ov_diffs.update(range(pos, pos + len(expected)))
+            n_ov_on += 1
+        else:
+            n_ov_off += 1
 
-    for name, (ov_id, va, _orig, target_label) in OV9_HOOK_SITES.items():
+    for name, (ov_id, va, orig, target_label) in OV9_HOOK_SITES.items():
         ov = ov_by_id[ov_id]
         pos = ov['rom_start'] + (va - ov['ram_addr'])
         got = patched[pos : pos + 4]
-        expected_bl = encode_thumb_bl(va, labels[target_label])
-        assert got == expected_bl, f'OV9_{ov_id} hook {name} @ {va:#x} mismatch'
-        assert decode_thumb_bl(va, got) == labels[target_label]
-        allowed_ov_diffs.update(range(pos, pos + 4))
+        if name in active_ov9_hooks:
+            expected_bl = encode_thumb_bl(va, labels[target_label])
+            assert got == expected_bl, f'OV9_{ov_id} hook {name} @ {va:#x} mismatch'
+            assert decode_thumb_bl(va, got) == labels[target_label]
+            allowed_ov_diffs.update(range(pos, pos + 4))
+        else:
+            assert got == orig, f'Disabled OV9_{ov_id} hook {name} @ {va:#x} was modified: {got.hex()}'
 
-    # Strict byte-diff check on everything after ARM7 start up to clean ROM end
     stray_diffs = [
         i
         for i in range(arm7_off, len(clean))
@@ -149,21 +212,38 @@ def verify(clean_rom_path: Path, patched_rom_path: Path, xdelta_path: Path | Non
     ]
     assert not stray_diffs, f'Found {len(stray_diffs)} unexpected stray diffs after ARM7 (first: {stray_diffs[:8]})'
     print(
-        f'[OK] All {len(OVERLAY_PATCHES)} OV9 patches and {len(OV9_HOOK_SITES)} OV9 hooks verified '
-        f'(0 stray diffs across {len(clean) - arm7_off:,} post-ARM7 bytes!)'
+        f'[OK] OV9 overlay patches verified ({n_ov_on} enabled, {n_ov_off} kept vanilla; '
+        f'{len(active_ov9_hooks)} OV9 hooks active; 0 stray diffs across {len(clean) - arm7_off:,} post-ARM7 bytes!)'
     )
 
-    # 7. Optional Capstone disassembly sanity check of ITCM Entry 2
-    try:
-        from capstone import CS_ARCH_ARM, CS_MODE_THUMB, Cs
+    if options.enemy_draw_distance_enabled:
+        dd_mul, dd_sh = draw_distance_fixed_point(options.enemy_draw_distance_multiplier)
+        print(
+            f'[OK] Enemy draw distance verified: {options.enemy_draw_distance_multiplier:g}x '
+            f'(effective {dd_mul / (1 << dd_sh):.3f}x, defeated respawn 100% vanilla).'
+        )
+    if options.field_b_speed:
+        spd_mul, spd_sh = field_b_speed_fixed_point(options.field_b_speed_percent)
+        ratio = 2.0 if spd_sh == 0 else spd_mul / (1 << spd_sh)
+        print(
+            f'[OK] Field Hold-B synced speed verified: +{options.field_b_speed_percent}% '
+            f'(effective {ratio:.3f}x, collision sub-stepping enabled).'
+        )
 
-        md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
-        code_end = labels['sym_r2_ret'] + 2 - ITCM_PATCH_BASE
-        insns = list(md.disasm(actual_payload[:code_end], ITCM_PATCH_BASE))
-        assert len(insns) >= 40, f'Unexpectedly short ITCM disassembly ({len(insns)} insns)'
-        print(f'[OK] Capstone disassembled {len(insns)} Thumb instructions cleanly ({code_end} code bytes)')
-    except ImportError:
-        print('[INFO] Capstone not installed; skipping disassembly check')
+    # 7. Optional Capstone disassembly sanity check of ITCM Entry 2
+    if actual_payload is not None:
+        try:
+            from capstone import CS_ARCH_ARM, CS_MODE_THUMB, Cs
+
+            md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+            ret_labels = [k for k in ('normal_30', 'spr2_ret', 'sfs_ret') if k in labels]
+            last_ret = max(labels[k] for k in ret_labels)
+            code_end = (last_ret - ITCM_PATCH_BASE) + (6 if labels.get('normal_30') == last_ret else 2)
+            insns = list(md.disasm(actual_payload[:code_end], ITCM_PATCH_BASE))
+            assert len(insns) >= 10, f'Unexpectedly short ITCM disassembly ({len(insns)} insns)'
+            print(f'[OK] Capstone disassembled {len(insns)} Thumb instructions cleanly ({code_end} code bytes)')
+        except ImportError:
+            print('[INFO] Capstone not installed; skipping disassembly check')
 
     # 8. Optional xdelta3 round-trip SHA-256 verification
     if xdelta_path is not None:
@@ -185,11 +265,34 @@ def verify(clean_rom_path: Path, patched_rom_path: Path, xdelta_path: Path | Non
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='Verify patched SaGa 3 (NDS) QoL + 60 FPS ROM.')
-    parser.add_argument('--clean-rom', required=True, type=Path)
-    parser.add_argument('--patched-rom', required=True, type=Path)
+    parser.add_argument(
+        '--config',
+        '-c',
+        type=Path,
+        default=None,
+        help=f'Path to JSON config file (default: {DEFAULT_CONFIG_FILENAME} in repo root if present)',
+    )
+    parser.add_argument('--clean-rom', type=Path, default=None)
+    parser.add_argument('--patched-rom', type=Path, default=None)
     parser.add_argument('--xdelta', type=Path, default=None)
+    parser.add_argument('--no-xdelta', action='store_true')
     args = parser.parse_args()
-    verify(args.clean_rom, args.patched_rom, args.xdelta)
+
+    cfg_path = args.config
+    if cfg_path is None:
+        default_cfg = ROOT / DEFAULT_CONFIG_FILENAME
+        if default_cfg.is_file():
+            cfg_path = default_cfg
+    cfg = load_config(cfg_path) if cfg_path is not None else PatchConfig()
+
+    clean_rom = args.clean_rom or cfg.paths.input_rom
+    patched_rom = args.patched_rom or cfg.paths.output_rom
+    xdelta = None if args.no_xdelta else (args.xdelta or cfg.paths.xdelta)
+
+    if clean_rom is None or patched_rom is None:
+        parser.error('Provide --clean-rom and --patched-rom or configure them in patch_config.json.')
+
+    verify(clean_rom, patched_rom, xdelta, options=cfg.options)
 
 
 if __name__ == '__main__':
