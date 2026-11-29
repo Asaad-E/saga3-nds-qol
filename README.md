@@ -8,8 +8,9 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
 
 1. **Native 60 FPS Battle & Transitions + Synced 30 FPS Field Fast-Walk**
    - **Hold `R` in Battle** to double combat speed cleanly at native 60 FPS (2.0× speed, 1× BGM, exact play-time clock).
-   - **Hold `B` on the Field** for **synced Player + Enemy movement boost at rock-solid 30 FPS** (configurable `+1%` to `+200%`, default **`+30%`** / `1.297×`; replaces vanilla `B` slow-walk while keeping `B` = Cancel intact in menus, shops, battle, and dialogue).
+   - **Hold `B` on the Field** for **synced Player + Enemy movement boost at rock-solid 30 FPS** (configurable `+1%` to `+200%`, default **`+60%`** / `1.602×`; replaces vanilla `B` slow-walk while keeping `B` = Cancel intact in menus, shops, battle, and dialogue).
      - Scales both Player (`OV9_4 @ 0x021601EC`) and Field Enemy Symbols (`OV9_4 @ 0x02160478, 0x02161388`) identically so monster dodging remains 100% fair, enables the engine's built-in `0x2800` collision sub-stepper (`OV9_4 @ 0x02161422`) to prevent wall clipping, and stays strictly gated on active free-roam (`state == 0x00124F86`, no active event/cutscene).
+     - **Exact vanilla lava / damage-floor compensation (`OV9_4 @ 0x0215F73A` → `0x021601F4`):** because lava/damage floors tick on a fixed frame loop (`-1.0` HP in FX32 per effect loop) rather than per step, moving (`[player + 0x514] & 1`) while holding `B` scales each lava tick's FX32 HP delta by the exact same `scale_field_speed` ratio (standing still stays `1.0×`), matching vanilla total HP lost across lava to 1/4096 HP.
    - **Automatic 60 FPS during Loading & Scene Transitions** — runs strictly during overlay/scene swaps and `Field ↔ Camp` init/fade/exit states, returning immediately to 30 FPS in active gameplay and menus.
    - Hardware-safe: guards Soft-Reset (`L + R + START + SELECT`) and DS Wireless (`IsWirelessActive`), never distorts BGM pitch, and preserves exact play-time clock counting.
 
@@ -25,6 +26,13 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
 
 4. **English NDS / DSi Home-Menu Banner Title**
    - Replaces the Japanese banner title (`サガ3じくうのはしゃ`) across all 6 language slots (`JP/EN/FR/DE/IT/ES`) with `SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX` (matching SaGa 2's English DSi menu presentation) and updates the NDS Banner CRC16 while preserving the original icon bitmap and palette byte-for-byte.
+
+5. **Compact Minimap Enemy Markers (`compact_minimap_enemy_dot`, Default `true`)**
+   - Shrinks `data/menu/field/mark.NCGR` enemy markers (normal enemy Cells 13 & 15 from 8 px to a crisp centered 4 px diameter dot; large/boss enemy Cell 14 from 12 px to 6 px diameter) using the existing palette.
+
+6. **Context-Aware Multi-Pass English Translation & Polish (`translation_fixes`, Default `true`)**
+   - Fixes broken escapes (`TUT008_03 #4`), typos (`purify.scripb #9`, `NPC297.scripb #54`), untranslated UI/place/subevent strings (`camp_static_msg.msb #293/#128`, `evt_plc_nam.bin` 14 subtitles, `subevent_message.bin #139`), overflowing lines (`title_help.msb`, `battle_static_msg.msb`, `purify.scripb`, `ME_059/097`, `field/w*.scripb`), and ~30 awkward mid-sentence orphan `\p` pages (while preserving intentional dramatic pauses).
+   - Translates all live/candidate untranslated event, sub-event, tutorial, and NPC scripts (`TUT005_05`, `ME_055`, `ME_073`, `ME_079_1/2`, `ME_104`, `ME_105`, `ME_144`, `ME_165/166`, `SSS04_02/08/09`, `SSS07_00/01`, `SSS11_02` [also fixing vanilla JP macro bug `(主人公名３)` → `(仲間名３)`], `SSS14_06`, `SSS26_00`, `SSS31_03 #45`, `SSS33_10`, `SSS_Crank`, plus untranslated `NPC230/233/237/238/241` & `EVC046/047/059/061`), pixel-verified <= 228 px in `iwa_min.NFTR`.
 
 ## Quick Start (Applying the `.xdelta` Patch)
 
@@ -47,12 +55,14 @@ Every feature can be toggled or tuned in [`patch_config.json`](patch_config.json
 | Option | Default | Description |
 | --- | --- | --- |
 | `battle_r_60fps` | `true` | Hold `R` in Battle for native 60 FPS (2.0× speed) |
-| `field_b_speed` | `true` | Hold `B` on Field for synced Player + Enemy speed boost at 30 FPS |
-| `field_b_speed_percent` | `30` | Hold-`B` speed boost percentage (`1..200`; `30` = `+30%` / `1.297×`, `100` = exact `2.0×`) |
+| `field_b_speed` | `true` | Hold `B` on Field for synced Player + Enemy speed boost at 30 FPS (with exact vanilla lava compensation) |
+| `field_b_speed_percent` | `60` | Hold-`B` speed boost percentage (`1..200`; `60` = `+60%` / `1.602×`, `100` = exact `2.0×`) |
 | `fast_loading_60fps` | `true` | 640 KB/tick async loading, 320 KB/tick split files & auto-60 FPS transitions |
 | `fast_menus_and_fades` | `true` | 4× faster screen/blend fades, 1-frame sliding windows & 1-frame Camp/Shop fades |
 | `enemy_draw_distance_multiplier` | `2.0` | Live enemy draw distance multiplier (`1.0..8.0`; `1.0` = vanilla/off; defeated respawn stays vanilla) |
 | `english_banner_title` | `true` | English NDS/DSi home-menu banner title across all 6 language slots + valid Banner CRC16 |
+| `compact_minimap_enemy_dot` | `true` | Shrink field minimap enemy markers (`mark.NCGR` Cells 13/15 → 4 px, Cell 14 → 6 px) |
+| `translation_fixes` | `true` | Context-aware translations of untranslated scripts/UI/places + overflow, typo & orphan-page polish |
 
 On Windows, simply edit `patch_config.json` and run [`build.bat`](build.bat) (builds the ROM, emits `.xdelta`, and verifies everything; forwards `--config`/`-c` and `--no-xdelta` to `verify_rom.py`):
 

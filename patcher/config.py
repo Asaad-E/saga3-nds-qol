@@ -16,11 +16,13 @@ class PatchOptions:
 
     battle_r_60fps: bool = True
     field_b_speed: bool = True
-    field_b_speed_percent: int = 30
+    field_b_speed_percent: int = 60
     fast_loading_60fps: bool = True
     fast_menus_and_fades: bool = True
     enemy_draw_distance_multiplier: float = 2.0
     english_banner_title: bool = True
+    compact_minimap_enemy_dot: bool = True
+    translation_fixes: bool = True
 
     def __post_init__(self) -> None:
         for name in (
@@ -29,6 +31,8 @@ class PatchOptions:
             'fast_loading_60fps',
             'fast_menus_and_fades',
             'english_banner_title',
+            'compact_minimap_enemy_dot',
+            'translation_fixes',
         ):
             val = getattr(self, name)
             if not isinstance(val, bool):

@@ -24,7 +24,18 @@ from patcher.build import (
     encode_banner_title_slot,
 )
 from patcher.config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
-from patcher.nitrofs import crc16_nds, parse_overlay_table
+from patcher.minimap_fix import (
+    CELL_13_OFFSET,
+    CELL_14_OFFSET,
+    CELL_15_OFFSET,
+    CELL_BYTES_16X16_4BPP,
+    COMPACT_BIG_DOT_6PX,
+    COMPACT_NORMAL_DOT_4PX,
+    MINIMAP_MARK_FILE,
+    VANILLA_BIG_DOT_16X16,
+    VANILLA_NORMAL_DOT_16X16,
+)
+from patcher.nitrofs import crc16_nds, parse_nftr, parse_nitrofs, parse_overlay_table
 from patcher.qol_asm import (
     ARM9_FOOTER_SIZE,
     ARM9_MODULE_PARAMS_VA,
@@ -46,6 +57,7 @@ from patcher.qol_asm import (
     select_ov9_hooks,
     select_ov9_patches,
 )
+from patcher.translation_fixes import expected_translation_files, verify_translation_fixes
 
 
 def decode_thumb_bl(src_pc: int, raw4: bytes) -> int:
@@ -118,11 +130,30 @@ def verify(
         assert ovt9_off == clean_ovt9_off and ovt9_sz == clean_ovt9_sz
         print('[OK] ARM9 size and OVT9 offset kept vanilla (ITCM Entry 2 disabled)')
 
-    # 3. Verify ARM7, FNT, FAT are 100% byte-identical
+    # 3. Verify ARM7, FNT are 100% byte-identical and FAT diff matches enabled NitroFS patches
     assert patched[arm7_off : arm7_off + arm7_sz] == clean[arm7_off : arm7_off + arm7_sz], 'ARM7 modified!'
     assert patched[fnt_off : fnt_off + fnt_sz] == clean[fnt_off : fnt_off + fnt_sz], 'FNT modified!'
-    assert patched[fat_off : fat_off + fat_sz] == clean[fat_off : fat_off + fat_sz], 'FAT modified!'
-    print('[OK] ARM7, FNT, and FAT are 100% byte-identical to clean ROM')
+
+    files, _, _ = parse_nitrofs(patched)
+    clean_files, _, _ = parse_nitrofs(clean)
+    fid_to_name = {fid: name for name, (fid, _, _) in files.items()}
+    changed_fids = [
+        fid
+        for fid in range(fat_sz // 8)
+        if struct.unpack_from('<II', clean, fat_off + fid * 8)
+        != struct.unpack_from('<II', patched, fat_off + fid * 8)
+    ]
+    changed_names = {fid_to_name[fid] for fid in changed_fids}
+    expected_nfs: set[str] = set()
+    if options.compact_minimap_enemy_dot:
+        expected_nfs.add(MINIMAP_MARK_FILE)
+    if options.translation_fixes:
+        expected_nfs |= expected_translation_files(clean, clean_files)
+    assert changed_names == expected_nfs, (
+        f'FAT diff mismatch: unexpected={sorted(changed_names - expected_nfs)}, '
+        f'missing={sorted(expected_nfs - changed_names)}'
+    )
+    print(f'[OK] ARM7 & FNT byte-identical; FAT diff verified ({len(changed_fids)} patched NitroFS file(s))')
 
     # 4. Autoload table & ITCM Entry 2 payload
     arm9 = patched[arm9_off : arm9_off + arm9_sz]
@@ -248,6 +279,10 @@ def verify(
         ], 'Banner modified while english_banner_title is disabled!'
         print(f'[OK] NDS Banner kept 100% vanilla (CRC16={banner_crc:#06x})')
 
+    # Allow FAT entry diffs for expected appended NitroFS files
+    for fid in changed_fids:
+        allowed_ov_diffs.update(range(fat_off + fid * 8, fat_off + fid * 8 + 8))
+
     stray_diffs = [
         i
         for i in range(arm7_off, len(clean))
@@ -270,8 +305,37 @@ def verify(
         ratio = 2.0 if spd_sh == 0 else spd_mul / (1 << spd_sh)
         print(
             f'[OK] Field Hold-B synced speed verified: +{options.field_b_speed_percent}% '
-            f'(effective {ratio:.3f}x, collision sub-stepping enabled).'
+            f'(effective {ratio:.3f}x, collision sub-stepping & lava compensation enabled).'
         )
+
+    def read_nfs(name: str) -> bytes:
+        _, off, sz = files[name]
+        return patched[off : off + sz]
+
+    # 6c. Verify minimap enemy dots (data/menu/field/mark.NCGR Cells 13, 14, 15)
+    mark_ncgr = read_nfs(MINIMAP_MARK_FILE)
+    for cell_id, off, exp_on, exp_off in (
+        (13, CELL_13_OFFSET, COMPACT_NORMAL_DOT_4PX, VANILLA_NORMAL_DOT_16X16),
+        (14, CELL_14_OFFSET, COMPACT_BIG_DOT_6PX, VANILLA_BIG_DOT_16X16),
+        (15, CELL_15_OFFSET, COMPACT_NORMAL_DOT_4PX, VANILLA_NORMAL_DOT_16X16),
+    ):
+        expected_cell = exp_on if options.compact_minimap_enemy_dot else exp_off
+        actual_cell = mark_ncgr[off : off + CELL_BYTES_16X16_4BPP]
+        assert actual_cell == expected_cell, (
+            f'{MINIMAP_MARK_FILE} Cell {cell_id} mismatch (compact={options.compact_minimap_enemy_dot})!'
+        )
+    print(
+        f'[OK] Minimap enemy dots ({MINIMAP_MARK_FILE} Cells 13/14/15) verified: '
+        f'{"4 px normal / 6 px big" if options.compact_minimap_enemy_dot else "8 px / 12 px vanilla"}.'
+    )
+
+    # 6d. Verify translation fixes (if enabled)
+    if options.translation_fixes:
+        iwa_font = parse_nftr(read_nfs('data/font/iwa_min.NFTR'))
+        sys_font = parse_nftr(read_nfs('data/font/system.NFTR'))
+        tx_res = verify_translation_fixes(patched, files, iwa_font, sys_font, clean, clean_files)
+        if tx_res.get('checked_files', 0):
+            print(f'[OK] Translation fixes verified: {tx_res}')
 
     # 7. Optional Capstone disassembly sanity check of ITCM Entry 2
     if actual_payload is not None:

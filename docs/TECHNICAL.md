@@ -42,12 +42,13 @@ Configurable read-time draw-distance scaling (`enemy_draw_distance_multiplier` i
 - `OV9_4 @ 0x021639AC` (per-frame draw-cull & respawn check): inspects `SymbolInfo->state` (`[r6 + 0x0C]`). If `state == 8` (defeated enemy waiting to respawn), returns the exact unmodified vanilla `draw_dist`. Otherwise scales positive `draw_dist` via `scale_pos_r2` while preserving `r1 == 0x14` (required by the caller's `subs r1, #0x15` → `-1` infinite check).
 - Because scaling happens at read time in `OV9_4`, `SymbolInfo` in RAM and save files stays 100% vanilla, and both default (`400 → 800` at `2.0×`) and script/map-configured distances scale cleanly.
 
-### 2.3 `scale_field_speed`, `field_sym_spd_a`, `field_sym_spd_c` (Hooked at `OV9_4 @ 0x021601EC`, `0x02160478`, `0x02161388`)
+### 2.3 `scale_field_speed`, `field_sym_spd_a`, `field_sym_spd_c` (Hooked at `OV9_4 @ 0x021601EC`, `0x02160478`, `0x02161388`, `0x021601F8`)
 
-Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` in `1..200`, default `+30%` = `1.297×`):
+Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` in `1..200`, default `+60%` = `1.602×`):
 
 - Active strictly when: hardware `B` (`0x0002`) is held, not soft-resetting (`(keys & 0x030C) != 0`), `CSceneField` state `[field + 0x34] == 0x00124F86` (`FIELD_STATE_ACTIVE`), and event flag 0 is clear (`(*(u32*)(*(u32*)0x0214E2A0) & 1) == 0`, where `0x0214E2A0 = &g_EventFlagsObj + 4`).
 - Scales `r0` identically via Q7 (`1..99%`), `lsls #1` (`100%`), or Q6 (`101..200%`) fixed-point across Player (`0x021601EC`), the shared Enemy Symbol movement helper `0x021603F0` (`0x02160478`), and Enemy Symbol commit (`0x02161388`).
+- **Lava / Damage-Floor Compensation (`OV9_4 @ 0x0215F73A` → `0x0215F79C` → `0x021601F4`):** Deduplicates the four identical `bl #0x215f694; pop {r1-r7, pc}` tails in `UpdateLavaFloorDamage (0x0215F6D8)` to check `[player + 0x514] & 1` (active movement flag) and, when moving, routes the per-loop `-0x1000` (`-1.0` HP in FX32) delta through `scale_field_speed` via `0x021601F4..0x021601FF` (inside the dead B-slow-walk gap, using zero extra ITCM bytes). Standing still on lava remains `1.0×`; crossing lava with `B` held loses the exact vanilla HP to 1/4096 HP precision.
 - `OV9_4 @ 0x02161422` (`beq #0x2161436` → `nop`) enables the engine's built-in `0x2800` collision sub-stepper for the Player so boosted speeds never clip through walls.
 
 ---
@@ -92,3 +93,7 @@ Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` 
 ### NDS Banner (`0x00166E00..0x00167640`, Version `0x0001`)
 
 When `english_banner_title` is enabled, all 6 UTF-16LE title slots (`+0x240..+0x83F`, `JP/EN/FR/DE/IT/ES`) are updated in-place from the vanilla Japanese string (`サガ3じくうのはしゃ\nShadow or Light\nSQUARE ENIX`) to `SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX`, and Banner CRC16 (`+0x02`, covering `+0x020..+0x83F`) is recalculated while keeping the icon bitmap and palette (`+0x020..+0x23F`) 100% untouched.
+
+### Appended NitroFS Patches (`compact_minimap_enemy_dot` & `translation_fixes`)
+
+Modified NitroFS files (`data/menu/field/mark.NCGR`, `evt_plc_nam.bin`, `subevent_message.bin`, 3 `.msb` UI tables, and 206 LZ11-compressed `DCPB` `.scripb` files) are appended on 512-byte boundaries after the relocated `OVT9`, updating only their respective FAT entries and `header[0x80]` (`used_rom_size`). `ARM7`, `FNT`, and all untouched NitroFS files remain 100% byte-identical.

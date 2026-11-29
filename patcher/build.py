@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 from .config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
-from .nitrofs import crc16_nds, parse_overlay_table
+from .minimap_fix import MINIMAP_MARK_FILE, patch_minimap_enemy_dots
+from .nitrofs import crc16_nds, parse_nftr, parse_nitrofs, parse_overlay_table
 from .qol_asm import (
     ARM9_FOOTER_SIZE,
     ARM9_MODULE_PARAMS_VA,
@@ -36,6 +37,7 @@ from .qol_asm import (
     select_ov9_hooks,
     select_ov9_patches,
 )
+from .translation_fixes import apply_translation_fixes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -101,6 +103,8 @@ def _format_options_summary(options: PatchOptions) -> str:
         f'  fast_menus_and_fades   : {"ON" if options.fast_menus_and_fades else "OFF"}',
         dd_line,
         f'  english_banner_title   : {"ON" if options.english_banner_title else "OFF"}',
+        f'  compact_minimap_dot    : {"ON (4 px normal / 6 px big)" if options.compact_minimap_enemy_dot else "OFF (vanilla)"}',
+        f'  translation_fixes      : {"ON" if options.translation_fixes else "OFF"}',
     ]
     return '\n'.join(lines)
 
@@ -272,6 +276,39 @@ def _patch_overlays(rom: bytearray, labels: dict[str, int], options: PatchOption
         rom[rom_pos : rom_pos + 4] = encode_thumb_bl(va, labels[target_label])
 
 
+def _append_nitrofs_files(
+    rom: bytearray,
+    files: dict[str, tuple[int, int, int]],
+    fat_off: int,
+    patched_files: dict[str, bytes],
+    *,
+    verbose: bool = True,
+) -> None:
+    """Append modified NitroFS files at 512-byte alignment and update FAT + used_rom_size."""
+    if not patched_files:
+        return
+    cart_cap = 1 << (17 + rom[0x14])
+    used_sz = struct.unpack_from('<I', rom, 0x80)[0]
+    if len(rom) < used_sz:
+        rom.extend(b'\xFF' * (used_sz - len(rom)))
+
+    for fname, fdata in patched_files.items():
+        pad_target = _align(len(rom), 0x200)
+        if pad_target > len(rom):
+            rom.extend(b'\xFF' * (pad_target - len(rom)))
+        fid = files[fname][0]
+        fstart = len(rom)
+        rom.extend(fdata)
+        fend = len(rom)
+        if fend > cart_cap:
+            raise ValueError(f'Appended file {fname} ({fend:#x}) exceeds cart capacity {cart_cap:#x}')
+        struct.pack_into('<II', rom, fat_off + fid * 8, fstart, fend)
+        if verbose:
+            print(f'  FAT[{fid:4d}] {fname} -> {fstart:#x}..{fend:#x} ({len(fdata)} bytes)')
+
+    struct.pack_into('<I', rom, 0x80, len(rom))
+
+
 def patch_rom_bytes(
     src_rom: bytes,
     *,
@@ -287,9 +324,36 @@ def patch_rom_bytes(
     if rom[0x0C:0x10] != b'BZ3J':
         raise ValueError(f'Unexpected Game ID {rom[0x0C:0x10]!r} (expected b"BZ3J")')
 
+    files, fat_off, _ = parse_nitrofs(rom)
+
+    def read_nfs(name: str) -> bytes:
+        _, off, sz = files[name]
+        return bytes(rom[off : off + sz])
+
+    patched_files: dict[str, bytes] = {}
+    if options.compact_minimap_enemy_dot:
+        patched_files[MINIMAP_MARK_FILE] = patch_minimap_enemy_dots(read_nfs(MINIMAP_MARK_FILE))
+        if verbose:
+            print(f'  Compact minimap enemy dot: patched {MINIMAP_MARK_FILE} Cells 13/15 (4 px) & 14 (6 px).')
+
+    if options.translation_fixes:
+        iwa_font = parse_nftr(read_nfs('data/font/iwa_min.NFTR'))
+        sys_font = parse_nftr(read_nfs('data/font/system.NFTR'))
+        tx_files, tx_stats = apply_translation_fixes(src_rom, files, iwa_font, sys_font)
+        overlap = set(patched_files) & set(tx_files)
+        assert not overlap, f'Unexpected NitroFS overlap: {overlap}'
+        patched_files.update(tx_files)
+        if verbose and tx_files:
+            print(
+                f'  Translation fixes: patched {len(tx_files)} NitroFS files '
+                f'(DCPB={tx_stats.get("dcpb_files", 0)}, NIDX={tx_stats.get("nidx_files", 0)}, '
+                f'MSB={tx_stats.get("msb_files", 0)}).'
+            )
+
     itcm_payload, labels = _patch_arm9(rom, options, show_disasm=show_disasm, verbose=verbose)
     _patch_overlays(rom, labels, options)
     _patch_banner(rom, options)
+    _append_nitrofs_files(rom, files, fat_off, patched_files, verbose=verbose)
 
     # Recalculate NDS header CRC-16 (bytes 0x000..0x15D stored at 0x15E)
     new_crc = crc16_nds(bytes(rom[:0x15E]))

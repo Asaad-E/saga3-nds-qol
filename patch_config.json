@@ -8,19 +8,23 @@
   "options": {
     "battle_r_60fps": true,
     "field_b_speed": true,
-    "field_b_speed_percent": 30,
+    "field_b_speed_percent": 60,
     "fast_loading_60fps": true,
     "fast_menus_and_fades": true,
     "enemy_draw_distance_multiplier": 2.0,
-    "english_banner_title": true
+    "english_banner_title": true,
+    "compact_minimap_enemy_dot": true,
+    "translation_fixes": true
   },
   "_option_notes": {
     "battle_r_60fps": "Hold R in Battle for native 60 FPS (2x speed) with 1x BGM and soft-reset/wireless guards.",
-    "field_b_speed": "Hold B in Field (free-roam only, never cutscenes) to boost player + enemy movement speed symmetrically at 30 FPS with collision sub-stepping.",
-    "field_b_speed_percent": "Hold-B Field movement speed boost in percent (1..200). 30 = +30% (1.30x), 50 = +50% (1.50x), 100 = +100% (2.00x). Only used when field_b_speed is true.",
+    "field_b_speed": "Hold B in Field (free-roam only, never cutscenes) to boost player + enemy movement speed symmetrically at 30 FPS with collision sub-stepping and exact vanilla lava-damage compensation.",
+    "field_b_speed_percent": "Hold-B Field movement speed boost in percent (1..200). 60 = +60% (1.60x), 100 = +100% (2.00x). Only used when field_b_speed is true.",
     "fast_loading_60fps": "Auto 60 FPS during map/camp/scene transitions + 640 KB/tick async file loading + 320 KB/tick split memory chunking.",
     "fast_menus_and_fades": "4x faster screen/blend fades, 1-frame sliding windows, and 1-frame Camp/Shop fades.",
     "enemy_draw_distance_multiplier": "Field enemy symbol draw-distance multiplier (1.0 = vanilla/off, 1.5 = 1.5x, 2.0 = 2x, up to 8.0). Defeated enemy respawn distance always stays 100% vanilla.",
-    "english_banner_title": "Replaces the Japanese NDS/DSi home-menu banner title in all 6 language slots with the English title (SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX) and updates Banner CRC16."
+    "english_banner_title": "Replaces the Japanese NDS/DSi home-menu banner title in all 6 language slots with the English title (SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX) and updates Banner CRC16.",
+    "compact_minimap_enemy_dot": "Shrinks field minimap enemy markers (mark.NCGR Cells 13/15 from 8 px to 4 px diameter; large/boss Cell 14 from 12 px to 6 px).",
+    "translation_fixes": "Applies context-aware English translations for untranslated event/subevent scripts, place names, UI strings, tutorial fixes, typos, overflows, and orphan page cleanup."
   }
 }
