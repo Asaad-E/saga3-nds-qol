@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.nds
+*.sav
+*.dsv
+.pytest_cache/
+.venv/

@@ -1,0 +1,2 @@
+# Optional development/verification dependencies (the core patcher uses Python stdlib only)
+capstone>=5.0
