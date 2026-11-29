@@ -20,6 +20,7 @@ class PatchOptions:
     fast_loading_60fps: bool = True
     fast_menus_and_fades: bool = True
     enemy_draw_distance_multiplier: float = 2.0
+    english_banner_title: bool = True
 
     def __post_init__(self) -> None:
         for name in (
@@ -27,6 +28,7 @@ class PatchOptions:
             'field_b_speed',
             'fast_loading_60fps',
             'fast_menus_and_fades',
+            'english_banner_title',
         ):
             val = getattr(self, name)
             if not isinstance(val, bool):

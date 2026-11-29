@@ -11,7 +11,8 @@
     "field_b_speed_percent": 30,
     "fast_loading_60fps": true,
     "fast_menus_and_fades": true,
-    "enemy_draw_distance_multiplier": 2.0
+    "enemy_draw_distance_multiplier": 2.0,
+    "english_banner_title": true
   },
   "_option_notes": {
     "battle_r_60fps": "Hold R in Battle for native 60 FPS (2x speed) with 1x BGM and soft-reset/wireless guards.",
@@ -19,6 +20,7 @@
     "field_b_speed_percent": "Hold-B Field movement speed boost in percent (1..200). 30 = +30% (1.30x), 50 = +50% (1.50x), 100 = +100% (2.00x). Only used when field_b_speed is true.",
     "fast_loading_60fps": "Auto 60 FPS during map/camp/scene transitions + 640 KB/tick async file loading + 320 KB/tick split memory chunking.",
     "fast_menus_and_fades": "4x faster screen/blend fades, 1-frame sliding windows, and 1-frame Camp/Shop fades.",
-    "enemy_draw_distance_multiplier": "Field enemy symbol draw-distance multiplier (1.0 = vanilla/off, 1.5 = 1.5x, 2.0 = 2x, up to 8.0). Defeated enemy respawn distance always stays 100% vanilla."
+    "enemy_draw_distance_multiplier": "Field enemy symbol draw-distance multiplier (1.0 = vanilla/off, 1.5 = 1.5x, 2.0 = 2x, up to 8.0). Defeated enemy respawn distance always stays 100% vanilla.",
+    "english_banner_title": "Replaces the Japanese NDS/DSi home-menu banner title in all 6 language slots with the English title (SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX) and updates Banner CRC16."
   }
 }

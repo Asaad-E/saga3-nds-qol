@@ -15,6 +15,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from patcher.build import (
+    BANNER_ENGLISH_TITLE,
+    BANNER_TITLE_SLOT_COUNT,
+    BANNER_TITLE_SLOT_SIZE,
+    BANNER_TITLES_OFFSET,
+    BANNER_V1_SIZE,
+    encode_banner_title_slot,
+)
 from patcher.config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
 from patcher.nitrofs import crc16_nds, parse_overlay_table
 from patcher.qol_asm import (
@@ -204,6 +212,41 @@ def verify(
             allowed_ov_diffs.update(range(pos, pos + 4))
         else:
             assert got == orig, f'Disabled OV9_{ov_id} hook {name} @ {va:#x} was modified: {got.hex()}'
+
+    # 6b. Verify NDS Banner title & Banner CRC16 (0x00166E00..0x00167640)
+    banner_off = struct.unpack_from('<I', patched, 0x68)[0]
+    assert banner_off == struct.unpack_from('<I', clean, 0x68)[0], 'Banner offset changed!'
+    banner_ver, banner_crc = struct.unpack_from('<HH', patched, banner_off)
+    assert banner_ver == 0x0001, f'Unexpected banner version {banner_ver:#06x}'
+    calc_banner_crc = crc16_nds(patched[banner_off + 0x20 : banner_off + BANNER_V1_SIZE])
+    assert banner_crc == calc_banner_crc, (
+        f'Banner CRC16 mismatch: stored={banner_crc:#06x}, calc={calc_banner_crc:#06x}'
+    )
+    assert patched[banner_off + 0x20 : banner_off + BANNER_TITLES_OFFSET] == clean[
+        banner_off + 0x20 : banner_off + BANNER_TITLES_OFFSET
+    ], 'Banner icon/palette modified!'
+    if options.english_banner_title:
+        expected_slot = encode_banner_title_slot(BANNER_ENGLISH_TITLE)
+        for i in range(BANNER_TITLE_SLOT_COUNT):
+            slot_pos = banner_off + BANNER_TITLES_OFFSET + i * BANNER_TITLE_SLOT_SIZE
+            got_slot = patched[slot_pos : slot_pos + BANNER_TITLE_SLOT_SIZE]
+            assert got_slot == expected_slot, f'Banner title slot {i} mismatch!'
+        allowed_ov_diffs.update(range(banner_off + 0x02, banner_off + 0x04))
+        allowed_ov_diffs.update(
+            range(
+                banner_off + BANNER_TITLES_OFFSET,
+                banner_off + BANNER_TITLES_OFFSET + BANNER_TITLE_SLOT_COUNT * BANNER_TITLE_SLOT_SIZE,
+            )
+        )
+        print(
+            f'[OK] NDS Banner English title verified across all {BANNER_TITLE_SLOT_COUNT} slots '
+            f'(CRC16={banner_crc:#06x}, icon intact)'
+        )
+    else:
+        assert patched[banner_off : banner_off + BANNER_V1_SIZE] == clean[
+            banner_off : banner_off + BANNER_V1_SIZE
+        ], 'Banner modified while english_banner_title is disabled!'
+        print(f'[OK] NDS Banner kept 100% vanilla (CRC16={banner_crc:#06x})')
 
     stray_diffs = [
         i

@@ -88,3 +88,7 @@ Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` 
 | `ov9_0_camp_sub_fade` | `OV9_0` (Camp) | `0x02165376` | `0522` | `0122` | Camp submenu fade 5 → 1 frame |
 | `ov9_0_camp_sub_screen_fade` | `OV9_0` (Camp) | `0x02165394` | `0523` | `0123` | Camp per-screen submenu fade 5 → 1 frame |
 | `ov9_2_shop_fade` | `OV9_2` (Shop) | `0x0215F96E` | `0522` | `0122` | Shop fade-in/out 5 → 1 frame |
+
+### NDS Banner (`0x00166E00..0x00167640`, Version `0x0001`)
+
+When `english_banner_title` is enabled, all 6 UTF-16LE title slots (`+0x240..+0x83F`, `JP/EN/FR/DE/IT/ES`) are updated in-place from the vanilla Japanese string (`サガ3じくうのはしゃ\nShadow or Light\nSQUARE ENIX`) to `SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX`, and Banner CRC16 (`+0x02`, covering `+0x020..+0x83F`) is recalculated while keeping the icon bitmap and palette (`+0x020..+0x23F`) 100% untouched.

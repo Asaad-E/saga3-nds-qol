@@ -23,6 +23,9 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
    - Scales the visible draw distance of live field enemy symbols at read time (`400 → 800` units at `2.0×`, and `mult×` any map/script-configured distance, clamped safely to `0x7FFF`, preserving `-1` infinite draw distance).
    - Decoupled at read time so **defeated enemies (`state == 8`) keep their exact unmodified vanilla distance** — respawn rules, enemy aggro, and save files remain 100% vanilla.
 
+4. **English NDS / DSi Home-Menu Banner Title**
+   - Replaces the Japanese banner title (`サガ3じくうのはしゃ`) across all 6 language slots (`JP/EN/FR/DE/IT/ES`) with `SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX` (matching SaGa 2's English DSi menu presentation) and updates the NDS Banner CRC16 while preserving the original icon bitmap and palette byte-for-byte.
+
 ## Quick Start (Applying the `.xdelta` Patch)
 
 > **Note:** No copyrighted ROM files are included in this repository. You must supply your own clean ROM of **SaGa 3 - Champions of Time and Space - Shadow or Light (Japan) [T-En by Cain & Easton West v2.0.830 Beta]**.
@@ -49,6 +52,7 @@ Every feature can be toggled or tuned in [`patch_config.json`](patch_config.json
 | `fast_loading_60fps` | `true` | 640 KB/tick async loading, 320 KB/tick split files & auto-60 FPS transitions |
 | `fast_menus_and_fades` | `true` | 4× faster screen/blend fades, 1-frame sliding windows & 1-frame Camp/Shop fades |
 | `enemy_draw_distance_multiplier` | `2.0` | Live enemy draw distance multiplier (`1.0..8.0`; `1.0` = vanilla/off; defeated respawn stays vanilla) |
+| `english_banner_title` | `true` | English NDS/DSi home-menu banner title across all 6 language slots + valid Banner CRC16 |
 
 On Windows, simply edit `patch_config.json` and run [`build.bat`](build.bat) (builds the ROM, emits `.xdelta`, and verifies everything; forwards `--config`/`-c` and `--no-xdelta` to `verify_rom.py`):
 

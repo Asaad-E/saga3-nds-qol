@@ -39,6 +39,40 @@ from .qol_asm import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+BANNER_V1_SIZE = 0x840
+BANNER_TITLE_SLOT_COUNT = 6  # JP, EN, FR, DE, IT, ES
+BANNER_TITLE_SLOT_SIZE = 0x100
+BANNER_TITLES_OFFSET = 0x240
+BANNER_ENGLISH_TITLE = 'SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX'
+
+
+def encode_banner_title_slot(title: str) -> bytes:
+    """Encode a DS/DSi home-menu banner title into a 256-byte NUL-padded UTF-16LE slot."""
+    raw = title.encode('utf-16le')
+    if len(raw) > BANNER_TITLE_SLOT_SIZE - 2:
+        raise ValueError(f'Banner title too long ({len(raw)} bytes > {BANNER_TITLE_SLOT_SIZE - 2})')
+    return raw + b'\x00' * (BANNER_TITLE_SLOT_SIZE - len(raw))
+
+
+def _patch_banner(rom: bytearray, options: PatchOptions) -> None:
+    """Replace all 6 v0x0001 NDS banner language titles with English and update Banner CRC16."""
+    if not options.english_banner_title:
+        return
+    banner_off = struct.unpack_from('<I', rom, 0x68)[0]
+    if banner_off == 0 or banner_off + BANNER_V1_SIZE > len(rom):
+        raise ValueError(f'Invalid NDS banner offset {banner_off:#x}')
+    ver = struct.unpack_from('<H', rom, banner_off)[0]
+    if ver != 0x0001:
+        raise ValueError(f'Unexpected NDS banner version {ver:#06x} (expected 0x0001)')
+
+    slot = encode_banner_title_slot(BANNER_ENGLISH_TITLE)
+    for i in range(BANNER_TITLE_SLOT_COUNT):
+        pos = banner_off + BANNER_TITLES_OFFSET + i * BANNER_TITLE_SLOT_SIZE
+        rom[pos : pos + BANNER_TITLE_SLOT_SIZE] = slot
+
+    banner_crc = crc16_nds(bytes(rom[banner_off + 0x20 : banner_off + BANNER_V1_SIZE]))
+    struct.pack_into('<H', rom, banner_off + 0x02, banner_crc)
+
 
 def _align(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
@@ -66,6 +100,7 @@ def _format_options_summary(options: PatchOptions) -> str:
         f'  fast_loading_60fps     : {"ON" if options.fast_loading_60fps else "OFF"}',
         f'  fast_menus_and_fades   : {"ON" if options.fast_menus_and_fades else "OFF"}',
         dd_line,
+        f'  english_banner_title   : {"ON" if options.english_banner_title else "OFF"}',
     ]
     return '\n'.join(lines)
 
@@ -254,6 +289,7 @@ def patch_rom_bytes(
 
     itcm_payload, labels = _patch_arm9(rom, options, show_disasm=show_disasm, verbose=verbose)
     _patch_overlays(rom, labels, options)
+    _patch_banner(rom, options)
 
     # Recalculate NDS header CRC-16 (bytes 0x000..0x15D stored at 0x15E)
     new_crc = crc16_nds(bytes(rom[:0x15E]))
