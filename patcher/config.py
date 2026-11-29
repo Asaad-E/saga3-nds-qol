@@ -21,7 +21,7 @@ class PatchOptions:
     fast_menus_and_fades: bool = True
     enemy_draw_distance_multiplier: float = 2.0
     english_banner_title: bool = True
-    compact_minimap_enemy_dot: bool = True
+    minimap_enemy_dot_size: int = 4
     translation_fixes: bool = True
 
     def __post_init__(self) -> None:
@@ -31,7 +31,6 @@ class PatchOptions:
             'fast_loading_60fps',
             'fast_menus_and_fades',
             'english_banner_title',
-            'compact_minimap_enemy_dot',
             'translation_fixes',
         ):
             val = getattr(self, name)
@@ -49,6 +48,16 @@ class PatchOptions:
                 f'(1.0 = vanilla/off), got {mult!r}'
             )
         object.__setattr__(self, 'enemy_draw_distance_multiplier', float(mult))
+        dot = self.minimap_enemy_dot_size
+        if isinstance(dot, bool) or not isinstance(dot, int) or not (1 <= dot <= 8):
+            raise ValueError(
+                f"Option 'minimap_enemy_dot_size' must be an integer between 1 and 8 "
+                f'(8 = vanilla/off), got {dot!r}'
+            )
+
+    @property
+    def minimap_enemy_dot_enabled(self) -> bool:
+        return self.minimap_enemy_dot_size < 8
 
     @property
     def enemy_draw_distance_enabled(self) -> bool:

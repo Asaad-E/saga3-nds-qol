@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from .config import DEFAULT_CONFIG_FILENAME, PatchConfig, PatchOptions, load_config
-from .minimap_fix import MINIMAP_MARK_FILE, patch_minimap_enemy_dots
+from .minimap_fix import MINIMAP_MARK_FILE, big_dot_size_for, patch_minimap_enemy_dots
 from .nitrofs import crc16_nds, parse_nftr, parse_nitrofs, parse_overlay_table
 from .qol_asm import (
     ARM9_FOOTER_SIZE,
@@ -103,7 +103,12 @@ def _format_options_summary(options: PatchOptions) -> str:
         f'  fast_menus_and_fades   : {"ON" if options.fast_menus_and_fades else "OFF"}',
         dd_line,
         f'  english_banner_title   : {"ON" if options.english_banner_title else "OFF"}',
-        f'  compact_minimap_dot    : {"ON (4 px normal / 6 px big)" if options.compact_minimap_enemy_dot else "OFF (vanilla)"}',
+        (
+            f'  minimap_enemy_dot_size : {options.minimap_enemy_dot_size} px normal / '
+            f'{big_dot_size_for(options.minimap_enemy_dot_size)} px big'
+            if options.minimap_enemy_dot_enabled
+            else '  minimap_enemy_dot_size : 8 px normal / 12 px big (vanilla/off)'
+        ),
         f'  translation_fixes      : {"ON" if options.translation_fixes else "OFF"}',
     ]
     return '\n'.join(lines)
@@ -331,10 +336,17 @@ def patch_rom_bytes(
         return bytes(rom[off : off + sz])
 
     patched_files: dict[str, bytes] = {}
-    if options.compact_minimap_enemy_dot:
-        patched_files[MINIMAP_MARK_FILE] = patch_minimap_enemy_dots(read_nfs(MINIMAP_MARK_FILE))
+    if options.minimap_enemy_dot_enabled:
+        patched_files[MINIMAP_MARK_FILE] = patch_minimap_enemy_dots(
+            read_nfs(MINIMAP_MARK_FILE),
+            options.minimap_enemy_dot_size,
+        )
         if verbose:
-            print(f'  Compact minimap enemy dot: patched {MINIMAP_MARK_FILE} Cells 13/15 (4 px) & 14 (6 px).')
+            print(
+                f'  Minimap enemy dot: patched {MINIMAP_MARK_FILE} '
+                f'Cells 13/15 ({options.minimap_enemy_dot_size} px) & '
+                f'Cell 14 ({big_dot_size_for(options.minimap_enemy_dot_size)} px).'
+            )
 
     if options.translation_fixes:
         iwa_font = parse_nftr(read_nfs('data/font/iwa_min.NFTR'))

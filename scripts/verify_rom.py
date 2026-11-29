@@ -29,11 +29,9 @@ from patcher.minimap_fix import (
     CELL_14_OFFSET,
     CELL_15_OFFSET,
     CELL_BYTES_16X16_4BPP,
-    COMPACT_BIG_DOT_6PX,
-    COMPACT_NORMAL_DOT_4PX,
     MINIMAP_MARK_FILE,
-    VANILLA_BIG_DOT_16X16,
-    VANILLA_NORMAL_DOT_16X16,
+    big_dot_size_for,
+    build_enemy_dot_cells,
 )
 from patcher.nitrofs import crc16_nds, parse_nftr, parse_nitrofs, parse_overlay_table
 from patcher.qol_asm import (
@@ -145,7 +143,7 @@ def verify(
     ]
     changed_names = {fid_to_name[fid] for fid in changed_fids}
     expected_nfs: set[str] = set()
-    if options.compact_minimap_enemy_dot:
+    if options.minimap_enemy_dot_enabled:
         expected_nfs.add(MINIMAP_MARK_FILE)
     if options.translation_fixes:
         expected_nfs |= expected_translation_files(clean, clean_files)
@@ -314,19 +312,21 @@ def verify(
 
     # 6c. Verify minimap enemy dots (data/menu/field/mark.NCGR Cells 13, 14, 15)
     mark_ncgr = read_nfs(MINIMAP_MARK_FILE)
-    for cell_id, off, exp_on, exp_off in (
-        (13, CELL_13_OFFSET, COMPACT_NORMAL_DOT_4PX, VANILLA_NORMAL_DOT_16X16),
-        (14, CELL_14_OFFSET, COMPACT_BIG_DOT_6PX, VANILLA_BIG_DOT_16X16),
-        (15, CELL_15_OFFSET, COMPACT_NORMAL_DOT_4PX, VANILLA_NORMAL_DOT_16X16),
+    exp_normal, exp_big = build_enemy_dot_cells(options.minimap_enemy_dot_size)
+    for cell_id, off, expected_cell in (
+        (13, CELL_13_OFFSET, exp_normal),
+        (14, CELL_14_OFFSET, exp_big),
+        (15, CELL_15_OFFSET, exp_normal),
     ):
-        expected_cell = exp_on if options.compact_minimap_enemy_dot else exp_off
         actual_cell = mark_ncgr[off : off + CELL_BYTES_16X16_4BPP]
         assert actual_cell == expected_cell, (
-            f'{MINIMAP_MARK_FILE} Cell {cell_id} mismatch (compact={options.compact_minimap_enemy_dot})!'
+            f'{MINIMAP_MARK_FILE} Cell {cell_id} mismatch (size={options.minimap_enemy_dot_size}px)!'
         )
     print(
         f'[OK] Minimap enemy dots ({MINIMAP_MARK_FILE} Cells 13/14/15) verified: '
-        f'{"4 px normal / 6 px big" if options.compact_minimap_enemy_dot else "8 px / 12 px vanilla"}.'
+        f'{options.minimap_enemy_dot_size} px normal / '
+        f'{big_dot_size_for(options.minimap_enemy_dot_size)} px big'
+        f'{" (vanilla)" if not options.minimap_enemy_dot_enabled else ""}.'
     )
 
     # 6d. Verify translation fixes (if enabled)

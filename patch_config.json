@@ -13,7 +13,7 @@
     "fast_menus_and_fades": true,
     "enemy_draw_distance_multiplier": 2.0,
     "english_banner_title": true,
-    "compact_minimap_enemy_dot": true,
+    "minimap_enemy_dot_size": 4,
     "translation_fixes": true
   },
   "_option_notes": {
@@ -24,7 +24,7 @@
     "fast_menus_and_fades": "4x faster screen/blend fades, 1-frame sliding windows, and 1-frame Camp/Shop fades.",
     "enemy_draw_distance_multiplier": "Field enemy symbol draw-distance multiplier (1.0 = vanilla/off, 1.5 = 1.5x, 2.0 = 2x, up to 8.0). Defeated enemy respawn distance always stays 100% vanilla.",
     "english_banner_title": "Replaces the Japanese NDS/DSi home-menu banner title in all 6 language slots with the English title (SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX) and updates Banner CRC16.",
-    "compact_minimap_enemy_dot": "Shrinks field minimap enemy markers (mark.NCGR Cells 13/15 from 8 px to 4 px diameter; large/boss Cell 14 from 12 px to 6 px).",
+    "minimap_enemy_dot_size": "Minimap normal enemy dot diameter in pixels (1..8; 8 = vanilla/off, 4 = 4 px normal / 6 px big enemy).",
     "translation_fixes": "Applies context-aware English translations for untranslated event/subevent scripts, place names, UI strings, tutorial fixes, typos, overflows, and orphan page cleanup."
   }
 }
