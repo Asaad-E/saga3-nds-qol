@@ -100,6 +100,18 @@ MSB_SLOT_FIXES: dict[str, dict[int, tuple[str, str]]] = {
         ),
     },
     'data/msg/battle_static_msg.msb': {
+        9: (
+            'Fast Forward',
+            'Fast Fwd',
+        ),
+        42: (
+            'Characteristic ability',
+            'Trait',
+        ),
+        48: (
+            "Everyone's HP recovered.",
+            "No one's HP recovered.",
+        ),
         64: (
             'Information on inherited traits after transformation.',
             'Traits inherited after transformation.',
@@ -107,6 +119,10 @@ MSB_SLOT_FIXES: dict[str, dict[int, tuple[str, str]]] = {
         65: (
             'Information on inherited abilities after transformation.',
             'Abilities inherited after transformation.',
+        ),
+        80: (
+            '\\cwTransformation Result',
+            '\\cwTransform Result',
         ),
     },
 }
@@ -1225,11 +1241,13 @@ def verify_translation_fixes(
         assert got == exp_new, f'Patched subevent_message #{rec_idx}.{field_idx} mismatch: {got!r}'
 
     # 2. Verify MSB tables
+    checked_msb_slots = 0
     for path, slot_map in MSB_SLOT_FIXES.items():
         ents, _ = parse_msb(read_nfs(path))
         for idx, (_, exp_new) in slot_map.items():
             got = ents[idx].rstrip(b'\x00').decode('cp932')
             assert got == exp_new, f'Patched {path} #{idx} mismatch: {got!r}'
+            checked_msb_slots += 1
 
     # 3. Verify all explicit + shared DCPB script slots
     merged_dcpb: dict[str, dict[int, tuple[str, str]]] = {
@@ -1255,6 +1273,7 @@ def verify_translation_fixes(
 
     return {
         'checked_files': 2 + len(MSB_SLOT_FIXES) + len(merged_dcpb),
+        'checked_msb_slots': checked_msb_slots,
         'checked_dcpb_slots': checked_slots,
         'max_dlg_px': max_w,
     }
