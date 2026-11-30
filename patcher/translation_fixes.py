@@ -100,10 +100,6 @@ MSB_SLOT_FIXES: dict[str, dict[int, tuple[str, str]]] = {
         ),
     },
     'data/msg/battle_static_msg.msb': {
-        9: (
-            'Fast Forward',
-            'Fast Fwd',
-        ),
         42: (
             'Characteristic ability',
             'Trait',
