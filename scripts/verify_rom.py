@@ -312,7 +312,7 @@ def verify(
 
     # 6c. Verify minimap enemy dots (data/menu/field/mark.NCGR Cells 13, 14, 15)
     mark_ncgr = read_nfs(MINIMAP_MARK_FILE)
-    exp_normal, exp_big = build_enemy_dot_cells(options.minimap_enemy_dot_size)
+    exp_normal, exp_big = build_enemy_dot_cells(options.minimap_enemy_dot_radius)
     for cell_id, off, expected_cell in (
         (13, CELL_13_OFFSET, exp_normal),
         (14, CELL_14_OFFSET, exp_big),
@@ -320,12 +320,13 @@ def verify(
     ):
         actual_cell = mark_ncgr[off : off + CELL_BYTES_16X16_4BPP]
         assert actual_cell == expected_cell, (
-            f'{MINIMAP_MARK_FILE} Cell {cell_id} mismatch (size={options.minimap_enemy_dot_size}px)!'
+            f'{MINIMAP_MARK_FILE} Cell {cell_id} mismatch (radius={options.minimap_enemy_dot_radius:g}px)!'
         )
     print(
         f'[OK] Minimap enemy dots ({MINIMAP_MARK_FILE} Cells 13/14/15) verified: '
-        f'{options.minimap_enemy_dot_size} px normal / '
-        f'{big_dot_size_for(options.minimap_enemy_dot_size)} px big'
+        f'radius {options.minimap_enemy_dot_radius:g} px '
+        f'(diameter {options.minimap_enemy_dot_diameter} px normal / '
+        f'{big_dot_size_for(options.minimap_enemy_dot_radius)} px big)'
         f'{" (vanilla)" if not options.minimap_enemy_dot_enabled else ""}.'
     )
 

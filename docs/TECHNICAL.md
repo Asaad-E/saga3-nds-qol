@@ -94,6 +94,6 @@ Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` 
 
 When `english_banner_title` is enabled, all 6 UTF-16LE title slots (`+0x240..+0x83F`, `JP/EN/FR/DE/IT/ES`) are updated in-place from the vanilla Japanese string (`サガ3じくうのはしゃ\nShadow or Light\nSQUARE ENIX`) to `SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX`, and Banner CRC16 (`+0x02`, covering `+0x020..+0x83F`) is recalculated while keeping the icon bitmap and palette (`+0x020..+0x23F`) 100% untouched.
 
-### Appended NitroFS Patches (`minimap_enemy_dot_size` & `translation_fixes`)
+### Appended NitroFS Patches (`minimap_enemy_dot_radius` & `translation_fixes`)
 
 Modified NitroFS files (`data/menu/field/mark.NCGR`, `evt_plc_nam.bin`, `subevent_message.bin`, 3 `.msb` UI tables, and 206 LZ11-compressed `DCPB` `.scripb` files) are appended on 512-byte boundaries after the relocated `OVT9`, updating only their respective FAT entries and `header[0x80]` (`used_rom_size`). `ARM7`, `FNT`, and all untouched NitroFS files remain 100% byte-identical.

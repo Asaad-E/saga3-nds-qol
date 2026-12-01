@@ -27,8 +27,8 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
 4. **English NDS / DSi Home-Menu Banner Title**
    - Replaces the Japanese banner title (`サガ3じくうのはしゃ`) across all 6 language slots (`JP/EN/FR/DE/IT/ES`) with `SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX` (matching SaGa 2's English DSi menu presentation) and updates the NDS Banner CRC16 while preserving the original icon bitmap and palette byte-for-byte.
 
-5. **Configurable Minimap Enemy Marker Size (`minimap_enemy_dot_size`, `1..8`, Default `4`)**
-   - Resizes `data/menu/field/mark.NCGR` enemy markers to any pixel diameter `1..8` (`8` = vanilla/off; default `4` = 4 px centered normal enemy dot for Cells 13 & 15, and proportionally scaled 6 px big/strong enemy dot for Cell 14) using the existing palette.
+5. **Configurable Minimap Enemy Marker Radius (`minimap_enemy_dot_radius`, `0.5..4.0` in `0.5` px steps, Default `3`)**
+   - Resizes `data/menu/field/mark.NCGR` enemy markers to any pixel radius `0.5..4.0` (`4` = vanilla/off [8 px diameter]; default `3` = 3 px radius / 6 px centered normal enemy dot for Cells 13 & 15, and proportionally scaled 9 px big/strong enemy dot for Cell 14) using the existing palette.
 
 6. **Context-Aware Multi-Pass English Translation & Polish (`translation_fixes`, Default `true`)**
    - Fixes broken escapes (`TUT008_03 #4`), typos (`purify.scripb #9`, `NPC297.scripb #54`), untranslated UI/place/subevent strings (`camp_static_msg.msb #293/#128`, `evt_plc_nam.bin` 14 subtitles, `subevent_message.bin #139`), inverted battle message (`battle_static_msg.msb #48` `"Everyone's HP recovered."` → `"No one's HP recovered."`), overflowing UI/dialogue lines (`title_help.msb`, `battle_static_msg.msb #42/#64/#65/#80`, `purify.scripb`, `ME_059/097`, `field/w*.scripb`), and ~30 awkward mid-sentence orphan `\p` pages (while preserving intentional dramatic pauses).
@@ -61,7 +61,7 @@ Every feature can be toggled or tuned in [`patch_config.json`](patch_config.json
 | `fast_menus_and_fades` | `true` | 4× faster screen/blend fades, 1-frame sliding windows & 1-frame Camp/Shop fades |
 | `enemy_draw_distance_multiplier` | `2.0` | Live enemy draw distance multiplier (`1.0..8.0`; `1.0` = vanilla/off; defeated respawn stays vanilla) |
 | `english_banner_title` | `true` | English NDS/DSi home-menu banner title across all 6 language slots + valid Banner CRC16 |
-| `minimap_enemy_dot_size` | `4` | Field minimap enemy dot diameter in pixels (`1..8`; `8` = vanilla/off, `4` = 4 px normal / 6 px big) |
+| `minimap_enemy_dot_radius` | `3` | Field minimap enemy dot radius in pixels (`0.5..4.0` in `0.5` steps; `4` = vanilla/off, `3` = 3 px radius / 6 px normal / 9 px big diameter) |
 | `translation_fixes` | `true` | Context-aware translations of untranslated scripts/UI/places + overflow, typo & orphan-page polish |
 
 On Windows, simply edit `patch_config.json` and run [`build.bat`](build.bat) (builds the ROM, emits `.xdelta`, and verifies everything; forwards `--config`/`-c` and `--no-xdelta` to `verify_rom.py`):

@@ -104,10 +104,11 @@ def _format_options_summary(options: PatchOptions) -> str:
         dd_line,
         f'  english_banner_title   : {"ON" if options.english_banner_title else "OFF"}',
         (
-            f'  minimap_enemy_dot_size : {options.minimap_enemy_dot_size} px normal / '
-            f'{big_dot_size_for(options.minimap_enemy_dot_size)} px big'
+            f'  minimap_enemy_dot_rad  : {options.minimap_enemy_dot_radius:g} px '
+            f'(diameter {options.minimap_enemy_dot_diameter} px normal / '
+            f'{big_dot_size_for(options.minimap_enemy_dot_radius)} px big)'
             if options.minimap_enemy_dot_enabled
-            else '  minimap_enemy_dot_size : 8 px normal / 12 px big (vanilla/off)'
+            else '  minimap_enemy_dot_rad  : 4 px (diameter 8 px normal / 12 px big, vanilla/off)'
         ),
         f'  translation_fixes      : {"ON" if options.translation_fixes else "OFF"}',
     ]
@@ -339,13 +340,14 @@ def patch_rom_bytes(
     if options.minimap_enemy_dot_enabled:
         patched_files[MINIMAP_MARK_FILE] = patch_minimap_enemy_dots(
             read_nfs(MINIMAP_MARK_FILE),
-            options.minimap_enemy_dot_size,
+            options.minimap_enemy_dot_radius,
         )
         if verbose:
             print(
                 f'  Minimap enemy dot: patched {MINIMAP_MARK_FILE} '
-                f'Cells 13/15 ({options.minimap_enemy_dot_size} px) & '
-                f'Cell 14 ({big_dot_size_for(options.minimap_enemy_dot_size)} px).'
+                f'Cells 13/15 (radius {options.minimap_enemy_dot_radius:g} px, '
+                f'diameter {options.minimap_enemy_dot_diameter} px) & '
+                f'Cell 14 (diameter {big_dot_size_for(options.minimap_enemy_dot_radius)} px).'
             )
 
     if options.translation_fixes:
