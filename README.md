@@ -25,7 +25,7 @@ All patches are **100% pure QoL** — zero balance, combat math, encounter rate,
    - Decoupled at read time so **defeated enemies (`state == 8`) keep their exact unmodified vanilla distance** — respawn rules, enemy aggro, and save files remain 100% vanilla.
 
 4. **English NDS / DSi Home-Menu Banner Title**
-   - Replaces the Japanese banner title (`サガ3じくうのはしゃ`) across all 6 language slots (`JP/EN/FR/DE/IT/ES`) with `SaGa 3: Shadow or Light / Champions of Time and Space / SQUARE ENIX` (matching SaGa 2's English DSi menu presentation) and updates the NDS Banner CRC16 while preserving the original icon bitmap and palette byte-for-byte.
+   - Replaces the Japanese banner title (`サガ3じくうのはしゃ`) across all 6 language slots (`JP/EN/FR/DE/IT/ES`) with `SaGa 3: Shadow or Light / CHAMPIONS OF TIME AND SPACE / SQUARE ENIX` (matching SaGa 2's English DSi menu presentation) and updates the NDS Banner CRC16 while preserving the original icon bitmap and palette byte-for-byte.
 
 5. **Configurable Minimap Enemy Marker Radius (`minimap_enemy_dot_radius`, `0.5..4.0` in `0.5` px steps, Default `3`)**
    - Resizes `data/menu/field/mark.NCGR` enemy markers to any pixel radius `0.5..4.0` (`4` = vanilla/off [8 px diameter]; default `3` = 3 px radius / 6 px centered normal enemy dot for Cells 13 & 15, and proportionally scaled 9 px big/strong enemy dot for Cell 14) using the existing palette.

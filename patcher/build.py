@@ -45,7 +45,7 @@ BANNER_V1_SIZE = 0x840
 BANNER_TITLE_SLOT_COUNT = 6  # JP, EN, FR, DE, IT, ES
 BANNER_TITLE_SLOT_SIZE = 0x100
 BANNER_TITLES_OFFSET = 0x240
-BANNER_ENGLISH_TITLE = 'SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX'
+BANNER_ENGLISH_TITLE = 'SaGa 3: Shadow or Light\nCHAMPIONS OF TIME AND SPACE\nSQUARE ENIX'
 
 
 def encode_banner_title_slot(title: str) -> bytes:
