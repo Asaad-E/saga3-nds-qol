@@ -92,7 +92,7 @@ Rock-solid 30 FPS synced Field Hold-`B` movement boost (`field_b_speed_percent` 
 
 ### NDS Banner (`0x00166E00..0x00167640`, Version `0x0001`)
 
-When `english_banner_title` is enabled, all 6 UTF-16LE title slots (`+0x240..+0x83F`, `JP/EN/FR/DE/IT/ES`) are updated in-place from the vanilla Japanese string (`サガ3じくうのはしゃ\nShadow or Light\nSQUARE ENIX`) to `SaGa 3: Shadow or Light\nChampions of Time and Space\nSQUARE ENIX`, and Banner CRC16 (`+0x02`, covering `+0x020..+0x83F`) is recalculated while keeping the icon bitmap and palette (`+0x020..+0x23F`) 100% untouched.
+When `english_banner_title` is enabled, all 6 UTF-16LE title slots (`+0x240..+0x83F`, `JP/EN/FR/DE/IT/ES`) are updated in-place from the vanilla Japanese string (`サガ3じくうのはしゃ\nShadow or Light\nSQUARE ENIX`) to `SaGa 3: Shadow or Light\nCHAMPIONS OF TIME AND SPACE\nSQUARE ENIX`, and Banner CRC16 (`+0x02`, covering `+0x020..+0x83F`) is recalculated while keeping the icon bitmap and palette (`+0x020..+0x23F`) 100% untouched.
 
 ### Appended NitroFS Patches (`minimap_enemy_dot_radius` & `translation_fixes`)
 
